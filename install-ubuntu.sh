@@ -86,8 +86,8 @@ if [[ "${DO_SYS_DEPS,,}" == "y" ]]; then
 
   if [[ "${#MISSING_PKGS[@]}" -gt 0 ]]; then
     echo "[1/5] Установка недостающих пакетов: ${MISSING_PKGS[*]}..."
-    $SUDO apt-get update -qq
-    $SUDO apt-get install -y -qq "${MISSING_PKGS[@]}"
+    $SUDO env DEBIAN_FRONTEND=noninteractive apt-get update -qq
+    $SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "${MISSING_PKGS[@]}"
   else
     echo "[1/5] Системные зависимости (build-essential, python3, sqlite3) уже установлены — пропуск."
   fi
@@ -108,7 +108,7 @@ EOF
 # 5. Быстрая установка npm-зависимостей (без лишних проверок audit/fund)
 echo "[3/5] Быстрая установка npm-зависимостей..."
 cd "$APP_DIR"
-npm install --no-audit --no-fund --prefer-offline
+npm install --no-audit --no-fund --prefer-offline || npm install --no-audit --no-fund --legacy-peer-deps
 
 # 6. Сборка фронтенда
 if [[ "${DO_BUILD,,}" == "y" ]]; then
