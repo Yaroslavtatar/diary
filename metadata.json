@@ -1,0 +1,6 @@
+{
+  "name": "Академик — Умный школьный дневник",
+  "description": "Автоматический личный школьный дневник с расчётом средневзвешенных оценок по 4 четвертям, прогнозом итогов, расписанием и админкой без пароля.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

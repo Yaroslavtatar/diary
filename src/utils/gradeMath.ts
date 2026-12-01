@@ -1,0 +1,403 @@
+import {
+  DayOfWeek,
+  DiarySettings,
+  GradeEntry,
+  GradeValue,
+  Quarter,
+  ScheduleSlot,
+  Subject,
+} from '../types/diary';
+
+export const DAY_NAMES: Record<DayOfWeek, string> = {
+  1: 'Понедельник',
+  2: 'Вторник',
+  3: 'Среда',
+  4: 'Четверг',
+  5: 'Пятница',
+  6: 'Суббота',
+};
+
+export const DAY_SHORT: Record<DayOfWeek, string> = {
+  1: 'Пн',
+  2: 'Вт',
+  3: 'Ср',
+  4: 'Чт',
+  5: 'Пт',
+  6: 'Сб',
+};
+
+export interface UpgradeOption {
+  workTypeId: string;
+  workTypeLabel: string;
+  weight: number;
+  neededFives: number;
+  resultingAverage: number;
+}
+
+export interface SubjectStats {
+  count: number;
+  weightedSum: number;
+  totalWeight: number;
+  average: number | null;
+  simpleAverage: number | null;
+  projectedGrade: GradeValue | null;
+  trend: 'up' | 'down' | 'stable';
+  nextTargetGrade: GradeValue | null;
+  nextThreshold: number | null;
+  upgradeOptions: UpgradeOption[];
+  toFiveOptions: UpgradeOption[];
+  dropWarning: string | null;
+  safetySummary: string | null;
+}
+
+export function getProjectedGrade(
+  average: number | null,
+  settings: DiarySettings
+): GradeValue | null {
+  if (average === null) return null;
+  const eps = 1e-6;
+  if (average + eps >= settings.fiveThreshold) return 5;
+  if (average + eps >= settings.fourThreshold) return 4;
+  if (average + eps >= settings.threeThreshold) return 3;
+  return 2;
+}
+
+function computeNeededFives(
+  weightedSum: number,
+  totalWeight: number,
+  threshold: number,
+  settings: DiarySettings
+): UpgradeOption[] {
+  const options: UpgradeOption[] = [];
+  const sortedTypes = [...settings.workTypes].sort((a, b) => b.weight - a.weight);
+
+  for (const wt of sortedTypes) {
+    if (wt.weight <= 0 || 5 <= threshold) continue;
+    const numerator = threshold * totalWeight - weightedSum;
+    const denom = wt.weight * (5 - threshold);
+    const n = Math.max(1, Math.ceil((numerator - 1e-9) / denom));
+    if (n <= 15) {
+      const resultingAverage =
+        (weightedSum + n * wt.weight * 5) / (totalWeight + n * wt.weight);
+      options.push({
+        workTypeId: wt.id,
+        workTypeLabel: wt.label,
+        weight: wt.weight,
+        neededFives: n,
+        resultingAverage,
+      });
+    }
+  }
+  return options;
+}
+
+export function calculateSubjectStats(
+  grades: GradeEntry[],
+  settings: DiarySettings,
+  hypothetical: Array<{ value: GradeValue; weight: number }> = []
+): SubjectStats {
+  const allEntries = [
+    ...grades.map((g) => ({ value: g.value, weight: g.weight, date: g.date })),
+    ...hypothetical.map((h) => ({ value: h.value, weight: h.weight, date: '9999-99-99' })),
+  ];
+
+  if (allEntries.length === 0) {
+    return {
+      count: 0,
+      weightedSum: 0,
+      totalWeight: 0,
+      average: null,
+      simpleAverage: null,
+      projectedGrade: null,
+      trend: 'stable',
+      nextTargetGrade: null,
+      nextThreshold: null,
+      upgradeOptions: [],
+      toFiveOptions: [],
+      dropWarning: null,
+      safetySummary: null,
+    };
+  }
+
+  let weightedSum = 0;
+  let totalWeight = 0;
+  let simpleSum = 0;
+
+  for (const item of allEntries) {
+    const w = item.weight > 0 ? item.weight : 1;
+    weightedSum += item.value * w;
+    totalWeight += w;
+    simpleSum += item.value;
+  }
+
+  const average = totalWeight > 0 ? weightedSum / totalWeight : null;
+  const simpleAverage = simpleSum / allEntries.length;
+  const projectedGrade = getProjectedGrade(average, settings);
+
+  // Calculate trend based on chronological grades
+  let trend: 'up' | 'down' | 'stable' = 'stable';
+  if (allEntries.length >= 4) {
+    const sorted = [...allEntries].sort((a, b) => a.date.localeCompare(b.date));
+    const splitIdx = Math.floor(sorted.length / 2);
+    const firstHalf = sorted.slice(0, splitIdx);
+    const secondHalf = sorted.slice(splitIdx);
+    const avg1 =
+      firstHalf.reduce((acc, g) => acc + g.value * g.weight, 0) /
+      firstHalf.reduce((acc, g) => acc + g.weight, 0);
+    const avg2 =
+      secondHalf.reduce((acc, g) => acc + g.value * g.weight, 0) /
+      secondHalf.reduce((acc, g) => acc + g.weight, 0);
+    if (avg2 - avg1 >= 0.15) trend = 'up';
+    else if (avg1 - avg2 >= 0.15) trend = 'down';
+  }
+
+  let nextTargetGrade: GradeValue | null = null;
+  let nextThreshold: number | null = null;
+  let upgradeOptions: UpgradeOption[] = [];
+  let toFiveOptions: UpgradeOption[] = [];
+
+  if (projectedGrade !== null && projectedGrade < 5) {
+    nextTargetGrade = (projectedGrade + 1) as GradeValue;
+    nextThreshold =
+      nextTargetGrade === 5
+        ? settings.fiveThreshold
+        : nextTargetGrade === 4
+          ? settings.fourThreshold
+          : settings.threeThreshold;
+
+    upgradeOptions = computeNeededFives(weightedSum, totalWeight, nextThreshold, settings);
+    toFiveOptions =
+      nextTargetGrade === 5
+        ? upgradeOptions
+        : computeNeededFives(weightedSum, totalWeight, settings.fiveThreshold, settings);
+  }
+
+  // Safety margin: check how sensitive the current projected grade is to a 3 (weight 1) or 4 (weight 1)
+  let dropWarning: string | null = null;
+  let safetySummary: string | null = null;
+
+  if (average !== null && projectedGrade !== null && projectedGrade > 2) {
+    const currentFloor =
+      projectedGrade === 5
+        ? settings.fiveThreshold
+        : projectedGrade === 4
+          ? settings.fourThreshold
+          : settings.threeThreshold;
+
+    const afterOneThree = (weightedSum + 3 * 1) / (totalWeight + 1);
+    const afterOneThreeControl = (weightedSum + 3 * 2) / (totalWeight + 2);
+
+    if (afterOneThree + 1e-6 < currentFloor) {
+      dropWarning = `Пограничный балл: одна «3» (×1) снизит итог до ${projectedGrade - 1}`;
+    } else if (afterOneThreeControl + 1e-6 < currentFloor) {
+      dropWarning = `Осторожно: «3» за тест (×2) снизит итог до ${projectedGrade - 1}`;
+    } else if (currentFloor > 3) {
+      const safeThrees = Math.floor(
+        (weightedSum - currentFloor * totalWeight) / (currentFloor - 3) - 1e-9
+      );
+      if (safeThrees > 0) {
+        safetySummary = `Запас прочности: выдержит до ${safeThrees} ${pluralize(safeThrees, 'тройки', 'троек', 'троек')} (×1)`;
+      }
+    }
+
+    if (projectedGrade === 5 && !dropWarning) {
+      const safeFours = Math.floor(
+        (weightedSum - settings.fiveThreshold * totalWeight) /
+          (settings.fiveThreshold - 4) -
+          1e-9
+      );
+      if (safeFours === 0) {
+        dropWarning = 'На грани «5»: даже одна «4» (×1) опустит балл ниже порога';
+      } else if (safeFours > 0 && safeFours <= 3) {
+        safetySummary = `Уверенная «5»: запас ${safeFours} ${pluralize(safeFours, 'четвёрка', 'четвёрки', 'четвёрок')} (×1)`;
+      } else if (safeFours > 3) {
+        safetySummary = 'Стабильная «5» с большим запасом';
+      }
+    }
+  }
+
+  return {
+    count: allEntries.length,
+    weightedSum,
+    totalWeight,
+    average,
+    simpleAverage,
+    projectedGrade,
+    trend,
+    nextTargetGrade,
+    nextThreshold,
+    upgradeOptions,
+    toFiveOptions,
+    dropWarning,
+    safetySummary,
+  };
+}
+
+export function pluralize(n: number, one: string, few: string, many: string): string {
+  const mod10 = n % 10;
+  const mod100 = n % 100;
+  if (mod10 === 1 && mod100 !== 11) return one;
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 10 || mod100 >= 20)) return few;
+  return many;
+}
+
+export function calculateQuarterSummary(
+  subjects: Subject[],
+  grades: GradeEntry[],
+  quarter: Quarter,
+  settings: DiarySettings
+) {
+  const quarterGrades = grades.filter((g) => g.quarter === quarter);
+  let sumAverages = 0;
+  let countWithAverages = 0;
+  let sumProjected = 0;
+  let countFives = 0;
+  let countFours = 0;
+  let countRisk = 0;
+
+  for (const subject of subjects) {
+    const subGrades = quarterGrades.filter((g) => g.subjectId === subject.id);
+    const stats = calculateSubjectStats(subGrades, settings);
+    if (stats.average !== null && stats.projectedGrade !== null) {
+      sumAverages += stats.average;
+      sumProjected += stats.projectedGrade;
+      countWithAverages++;
+      if (stats.projectedGrade === 5) countFives++;
+      else if (stats.projectedGrade === 4) countFours++;
+      else countRisk++;
+    }
+  }
+
+  return {
+    totalGrades: quarterGrades.length,
+    overallGPA: countWithAverages > 0 ? sumAverages / countWithAverages : null,
+    projectedGPA: countWithAverages > 0 ? sumProjected / countWithAverages : null,
+    countFives,
+    countFours,
+    countRisk,
+    subjectsCount: countWithAverages,
+  };
+}
+
+export function calculateYearSubjectSummary(
+  subjectId: string,
+  grades: GradeEntry[],
+  settings: DiarySettings
+) {
+  const quarters: Record<Quarter, SubjectStats> = {
+    1: calculateSubjectStats(
+      grades.filter((g) => g.subjectId === subjectId && g.quarter === 1),
+      settings
+    ),
+    2: calculateSubjectStats(
+      grades.filter((g) => g.subjectId === subjectId && g.quarter === 2),
+      settings
+    ),
+    3: calculateSubjectStats(
+      grades.filter((g) => g.subjectId === subjectId && g.quarter === 3),
+      settings
+    ),
+    4: calculateSubjectStats(
+      grades.filter((g) => g.subjectId === subjectId && g.quarter === 4),
+      settings
+    ),
+  };
+
+  const projectedValues = ([1, 2, 3, 4] as Quarter[])
+    .map((q) => quarters[q].projectedGrade)
+    .filter((v): v is GradeValue => v !== null);
+
+  const annualAverage =
+    projectedValues.length > 0
+      ? projectedValues.reduce((a, b) => a + b, 0) / projectedValues.length
+      : null;
+
+  const annualGrade =
+    annualAverage !== null ? (Math.round(annualAverage) as GradeValue) : null;
+
+  return { quarters, annualAverage, annualGrade };
+}
+
+export function parseTimeToMinutes(hhmm: string): number {
+  const [h, m] = hhmm.split(':').map(Number);
+  return (h || 0) * 60 + (m || 0);
+}
+
+export function getSchoolDayInfo(now: Date = new Date()): {
+  dayOfWeek: DayOfWeek;
+  isSunday: boolean;
+} {
+  const jsDay = now.getDay(); // 0=Sun, 1=Mon...6=Sat
+  if (jsDay === 0) {
+    return { dayOfWeek: 1, isSunday: true };
+  }
+  return { dayOfWeek: jsDay as DayOfWeek, isSunday: false };
+}
+
+export function getLessonStatus(
+  schedule: ScheduleSlot[],
+  dayOfWeek: DayOfWeek,
+  now: Date = new Date()
+) {
+  const daySlots = schedule
+    .filter((s) => s.dayOfWeek === dayOfWeek)
+    .sort((a, b) => a.lessonNumber - b.lessonNumber);
+
+  const currentMinutes = now.getHours() * 60 + now.getMinutes();
+
+  let activeSlot: ScheduleSlot | null = null;
+  let nextSlot: ScheduleSlot | null = null;
+  let minutesRemaining = 0;
+  let minutesUntilNext = 0;
+
+  for (const slot of daySlots) {
+    const start = parseTimeToMinutes(slot.startTime);
+    const end = parseTimeToMinutes(slot.endTime);
+
+    if (currentMinutes >= start && currentMinutes < end) {
+      activeSlot = slot;
+      minutesRemaining = end - currentMinutes;
+    } else if (currentMinutes < start && !nextSlot) {
+      nextSlot = slot;
+      minutesUntilNext = start - currentMinutes;
+    }
+  }
+
+  return {
+    daySlots,
+    activeSlot,
+    nextSlot,
+    minutesRemaining,
+    minutesUntilNext,
+  };
+}
+
+export function formatDateRu(isoDate: string): string {
+  if (!isoDate) return '';
+  const parts = isoDate.split('-');
+  if (parts.length !== 3) return isoDate;
+  const monthNames = [
+    'янв',
+    'фев',
+    'мар',
+    'апр',
+    'май',
+    'июн',
+    'июл',
+    'авг',
+    'сен',
+    'окт',
+    'ноя',
+    'дек',
+  ];
+  const monthIdx = parseInt(parts[1], 10) - 1;
+  const day = parseInt(parts[2], 10);
+  return `${day} ${monthNames[monthIdx] || parts[1]}`;
+}
+
+export function getTodayIsoDate(now: Date = new Date()): string {
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
