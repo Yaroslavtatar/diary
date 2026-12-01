@@ -1,24 +1,30 @@
 import React, { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowRight,
+  BookOpen,
   Check,
   Clock,
+  Plus,
   TrendingDown,
   TrendingUp,
-  AlertTriangle,
-  BookOpen,
+  X,
 } from 'lucide-react';
 import { useDiary } from '../context/DiaryContext';
-import { DayOfWeek, Subject } from '../types/diary';
+import { AttendanceMark, DayOfWeek, GradeValue, Subject } from '../types/diary';
 import {
   calculateQuarterSummary,
   calculateSubjectStats,
   DAY_NAMES,
   DAY_SHORT,
+  findQuarterForDate,
   formatDateRu,
+  formatShortDate,
   getLessonStatus,
   getSchoolDayInfo,
   getTodayIsoDate,
+  getWeekDaysList,
+  getWeekStartMondayIso,
 } from '../utils/gradeMath';
 import { GradeTile, getGradeSurfaceClass, getGradeTextClass } from './GradeBadge';
 import { WhatIfModal } from './WhatIfModal';
@@ -30,6 +36,9 @@ export const StudentOverview: React.FC = () => {
     setActiveTab,
     setMode,
     toggleHomework,
+    addGrade,
+    deleteGrade,
+    setAttendance,
     loadDemoData,
   } = useDiary();
 
@@ -37,8 +46,31 @@ export const StudentOverview: React.FC = () => {
   const todayInfo = getSchoolDayInfo(now);
   const [viewDay, setViewDay] = useState<DayOfWeek>(todayInfo.dayOfWeek);
   const [modalSubject, setModalSubject] = useState<Subject | null>(null);
+  const [modalInitialTab, setModalInitialTab] = useState<'days' | 'whatif'>('days');
+  const [quickSlotId, setQuickSlotId] = useState<string | null>(null);
+  const [quickWorkTypeId, setQuickWorkTypeId] = useState<string>(
+    state.settings.workTypes[state.settings.workTypes.length - 1]?.id ||
+      state.settings.workTypes[0]?.id ||
+      'homework'
+  );
+
+  const openSubjectModal = (subj: Subject, tab: 'days' | 'whatif' = 'days') => {
+    setModalInitialTab(tab);
+    setModalSubject(subj);
+  };
 
   const todayIso = getTodayIsoDate(now);
+  const weekDays = useMemo(
+    () => getWeekDaysList(getWeekStartMondayIso(todayIso)),
+    [todayIso]
+  );
+  const viewDayIso =
+    weekDays.find((d) => d.dayOfWeek === viewDay)?.isoDate || todayIso;
+  const viewDayQuarter = findQuarterForDate(
+    viewDayIso,
+    state.settings.quarters,
+    selectedQuarter
+  );
 
   const quarterSummary = useMemo(
     () =>
@@ -258,12 +290,15 @@ export const StudentOverview: React.FC = () => {
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 px-5 py-4">
               <div>
                 <h2 className="text-base font-semibold text-slate-100">
-                  Уроки: {DAY_NAMES[viewDay]}
+                  Уроки: {DAY_NAMES[viewDay]}{' '}
+                  <span className="font-mono text-sm font-normal text-indigo-300">
+                    · {formatDateRu(viewDayIso)}
+                  </span>
                 </h2>
                 <p className="text-xs text-slate-400 mt-0.5">
                   {todayInfo.isSunday && viewDay === 1
                     ? 'Сегодня воскресенье · показано расписание на понедельник'
-                    : 'Время, кабинеты и задания на выбранный день'}
+                    : 'Оценки за этот день, время и задания (нажми на предмет для всех дат)'}
                 </p>
               </div>
               <div className="flex items-center gap-1 rounded-lg bg-[#0B0F17] p-1 border border-slate-800/80">
@@ -314,73 +349,202 @@ export const StudentOverview: React.FC = () => {
                   const subjectHw = activeHomework.filter(
                     (h) => h.subjectId === subj.id && !h.done
                   );
+                  const dayGrades = state.grades.filter(
+                    (g) => g.subjectId === subj.id && g.date === viewDayIso
+                  );
+                  const dayAtt = state.attendance.find(
+                    (a) => a.subjectId === subj.id && a.date === viewDayIso
+                  );
+                  const isQuickOpen = quickSlotId === slot.id;
 
                   return (
                     <div
                       key={slot.id}
-                      className={`flex items-center justify-between gap-4 px-5 py-3.5 transition-colors hover:bg-slate-800/30 ${
+                      className={`px-5 py-3.5 transition-colors hover:bg-slate-800/30 ${
                         isCurrent ? 'bg-indigo-500/8' : ''
                       }`}
                     >
-                      <div className="flex items-start gap-3.5 min-w-0">
-                        <div className="w-7 text-center font-mono tabular-nums text-xs text-slate-500 pt-0.5 shrink-0">
-                          {slot.lessonNumber}
-                        </div>
-                        <div className="w-24 font-mono tabular-nums text-xs text-slate-400 pt-0.5 shrink-0">
-                          {slot.startTime}–{slot.endTime}
-                        </div>
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <span
-                              className="h-2 w-2 rounded-xs shrink-0"
-                              style={{ backgroundColor: subj.color }}
-                            />
-                            <button
-                              type="button"
-                              onClick={() => setModalSubject(subj)}
-                              className="font-medium text-sm text-slate-100 hover:text-indigo-300 transition-colors truncate text-left"
-                            >
-                              {subj.name}
-                            </button>
-                            {isCurrent && (
-                              <span className="text-xs font-medium text-emerald-400 shrink-0">
-                                Сейчас
-                              </span>
+                      <div className="flex items-center justify-between gap-4">
+                        <div className="flex items-start gap-3.5 min-w-0">
+                          <div className="w-7 text-center font-mono tabular-nums text-xs text-slate-500 pt-0.5 shrink-0">
+                            {slot.lessonNumber}
+                          </div>
+                          <div className="w-24 font-mono tabular-nums text-xs text-slate-400 pt-0.5 shrink-0">
+                            {slot.startTime}–{slot.endTime}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span
+                                className="h-2 w-2 rounded-xs shrink-0"
+                                style={{ backgroundColor: subj.color }}
+                              />
+                              <button
+                                type="button"
+                                onClick={() => openSubjectModal(subj, 'days')}
+                                title="Открыть все дни предмета"
+                                className="font-medium text-sm text-slate-100 hover:text-indigo-300 transition-colors truncate text-left"
+                              >
+                                {subj.name}
+                              </button>
+                              {isCurrent && (
+                                <span className="text-xs font-medium text-emerald-400 shrink-0">
+                                  Сейчас
+                                </span>
+                              )}
+                            </div>
+                            <div className="mt-0.5 text-xs text-slate-500 truncate">
+                              Каб. {slot.room || subj.defaultRoom || '—'}
+                              {subj.teacher ? ` · ${subj.teacher}` : ''}
+                            </div>
+                            {subjectHw.length > 0 && (
+                              <div className="mt-1.5 text-xs text-slate-300 line-clamp-1">
+                                ДЗ: {subjectHw[0].text}
+                              </div>
                             )}
                           </div>
-                          <div className="mt-0.5 text-xs text-slate-500 truncate">
-                            Каб. {slot.room || subj.defaultRoom || '—'}
-                            {subj.teacher ? ` · ${subj.teacher}` : ''}
+                        </div>
+
+                        <div className="flex items-center gap-2.5 shrink-0">
+                          <div className="flex items-center gap-1">
+                            {dayGrades.map((g) => (
+                              <GradeTile
+                                key={g.id}
+                                value={g.value}
+                                size="sm"
+                                title={`Оценка за ${formatShortDate(viewDayIso)}`}
+                                onClick={() => setQuickSlotId(isQuickOpen ? null : slot.id)}
+                              />
+                            ))}
+                            {dayAtt && (
+                              <span className="inline-flex h-6 min-w-6 px-1 items-center justify-center rounded border border-amber-500/40 bg-amber-500/15 font-mono text-[11px] font-semibold text-amber-300">
+                                {dayAtt.mark}
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setQuickSlotId(isQuickOpen ? null : slot.id)}
+                              title={`Поставить оценку за ${formatShortDate(viewDayIso)}`}
+                              className={`inline-flex h-6 w-6 items-center justify-center rounded border text-xs transition-colors ${
+                                isQuickOpen
+                                  ? 'border-indigo-500 bg-indigo-600 text-white'
+                                  : 'border-slate-800 bg-[#0B0F17] text-slate-400 hover:border-indigo-500/60 hover:text-indigo-300'
+                              }`}
+                            >
+                              {isQuickOpen ? (
+                                <X className="h-3 w-3" />
+                              ) : (
+                                <Plus className="h-3 w-3" />
+                              )}
+                            </button>
                           </div>
-                          {subjectHw.length > 0 && (
-                            <div className="mt-1.5 text-xs text-slate-300 line-clamp-1">
-                              ДЗ: {subjectHw[0].text}
-                            </div>
+
+                          {stats.average !== null && (
+                            <button
+                              type="button"
+                              onClick={() => openSubjectModal(subj, 'whatif')}
+                              className="text-right group pl-1 border-l border-slate-800"
+                              title="Открыть прогноз «Что если?»"
+                            >
+                              <div
+                                className={`font-mono tabular-nums text-sm font-semibold ${getGradeTextClass(
+                                  stats.average
+                                )} group-hover:underline`}
+                              >
+                                {stats.average.toFixed(2)}
+                              </div>
+                              <div className="text-[11px] text-slate-500">
+                                итог {stats.projectedGrade}
+                              </div>
+                            </button>
                           )}
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-3 shrink-0">
-                        {stats.average !== null && (
-                          <button
-                            type="button"
-                            onClick={() => setModalSubject(subj)}
-                            className="text-right group"
-                            title="Открыть прогноз «Что если?»"
-                          >
-                            <div
-                              className={`font-mono tabular-nums text-sm font-semibold ${getGradeTextClass(
-                                stats.average
-                              )} group-hover:underline`}
-                            >
-                              {stats.average.toFixed(2)}
-                            </div>
-                            <div className="text-[11px] text-slate-500">
-                              итог {stats.projectedGrade}
-                            </div>
-                          </button>
-                        )}
-                      </div>
+                      {isQuickOpen && (
+                        <div className="mt-3 ml-10 sm:ml-36 rounded-lg border border-indigo-500/35 bg-[#0B0F17] p-2.5 space-y-2">
+                          <div className="flex flex-wrap items-center gap-1">
+                            {state.settings.workTypes.map((wt) => (
+                              <button
+                                key={wt.id}
+                                type="button"
+                                onClick={() => setQuickWorkTypeId(wt.id)}
+                                className={`rounded px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                                  quickWorkTypeId === wt.id
+                                    ? 'bg-indigo-600 text-white'
+                                    : 'bg-slate-800/80 text-slate-400 hover:text-slate-200'
+                                }`}
+                              >
+                                {wt.shortLabel}
+                              </button>
+                            ))}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {([5, 4, 3, 2] as GradeValue[]).map((val) => (
+                              <button
+                                key={val}
+                                type="button"
+                                onClick={() =>
+                                  addGrade({
+                                    subjectId: subj.id,
+                                    value: val,
+                                    workTypeId: quickWorkTypeId,
+                                    weight: 2,
+                                    quarter: viewDayQuarter,
+                                    date: viewDayIso,
+                                  })
+                                }
+                                className={`h-7 w-8 rounded border font-mono text-xs font-bold transition-all hover:brightness-125 ${getGradeSurfaceClass(
+                                  val
+                                )}`}
+                              >
+                                {val}
+                              </button>
+                            ))}
+
+                            <span className="mx-0.5 text-slate-700">|</span>
+
+                            {(['Н', 'У', 'Б'] as AttendanceMark[]).map((mark) => {
+                              const active = dayAtt?.mark === mark;
+                              return (
+                                <button
+                                  key={mark}
+                                  type="button"
+                                  onClick={() =>
+                                    setAttendance(
+                                      subj.id,
+                                      viewDayIso,
+                                      viewDayQuarter,
+                                      active ? null : mark
+                                    )
+                                  }
+                                  className={`h-7 w-7 rounded border font-mono text-[11px] font-semibold transition-colors ${
+                                    active
+                                      ? 'border-amber-500 bg-amber-500/20 text-amber-300'
+                                      : 'border-slate-700 bg-[#111827] text-slate-400 hover:text-slate-200'
+                                  }`}
+                                >
+                                  {mark}
+                                </button>
+                              );
+                            })}
+
+                            {dayGrades.map((g) => (
+                              <button
+                                key={g.id}
+                                type="button"
+                                onClick={() => deleteGrade(g.id)}
+                                title="Удалить оценку"
+                                className={`ml-auto inline-flex items-center gap-0.5 rounded border px-1.5 py-0.5 font-mono text-[11px] font-bold ${getGradeSurfaceClass(
+                                  g.value
+                                )}`}
+                              >
+                                {g.value}
+                                <X className="h-2.5 w-2.5 opacity-75" />
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -502,7 +666,7 @@ export const StudentOverview: React.FC = () => {
                     <button
                       key={subject.id}
                       type="button"
-                      onClick={() => setModalSubject(subject)}
+                      onClick={() => openSubjectModal(subject, 'whatif')}
                       className="w-full text-left px-5 py-3.5 hover:bg-slate-800/30 transition-colors block"
                     >
                       <div className="flex items-center justify-between gap-3">
@@ -579,7 +743,7 @@ export const StudentOverview: React.FC = () => {
                   return (
                     <div
                       key={g.id}
-                      onClick={() => subj && setModalSubject(subj)}
+                      onClick={() => subj && openSubjectModal(subj, 'days')}
                       className="flex items-center justify-between gap-3 px-5 py-3 hover:bg-slate-800/25 transition-colors cursor-pointer"
                     >
                       <div className="min-w-0">
@@ -616,6 +780,7 @@ export const StudentOverview: React.FC = () => {
         <WhatIfModal
           subject={modalSubject}
           quarter={selectedQuarter}
+          initialTab={modalInitialTab}
           onClose={() => setModalSubject(null)}
         />
       )}

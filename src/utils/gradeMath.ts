@@ -425,3 +425,110 @@ export function isSubjectExcludedFromBalance(
   );
 }
 
+export const DEFAULT_QUARTER_BOUNDS: Record<Quarter, { startDate: string; endDate: string }> = {
+  1: { startDate: '2026-09-01', endDate: '2026-10-25' },
+  2: { startDate: '2026-11-05', endDate: '2026-12-30' },
+  3: { startDate: '2027-01-11', endDate: '2027-03-21' },
+  4: { startDate: '2027-04-01', endDate: '2027-05-25' },
+};
+
+const WEEKDAY_SHORT_RU = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
+
+export function parseUtcDate(isoDate: string): Date | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return null;
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return Number.isNaN(dt.getTime()) ? null : dt;
+}
+
+export function toIsoUtc(dt: Date): string {
+  const y = dt.getUTCFullYear();
+  const m = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(dt.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function addDaysToIso(isoDate: string, deltaDays: number): string {
+  const dt = parseUtcDate(isoDate);
+  if (!dt) return isoDate;
+  dt.setUTCDate(dt.getUTCDate() + deltaDays);
+  return toIsoUtc(dt);
+}
+
+export function formatShortDate(isoDate: string): string {
+  const parts = isoDate.split('-');
+  if (parts.length !== 3) return isoDate;
+  return `${parts[2]}.${parts[1]}`;
+}
+
+export function getWeekdayShort(isoDate: string): string {
+  const dt = parseUtcDate(isoDate);
+  if (!dt) return '';
+  return WEEKDAY_SHORT_RU[dt.getUTCDay()] || '';
+}
+
+export function getDayOfWeekFromIso(isoDate: string): 0 | DayOfWeek {
+  const dt = parseUtcDate(isoDate);
+  if (!dt) return 1;
+  return dt.getUTCDay() as 0 | DayOfWeek;
+}
+
+export function getWeekStartMondayIso(isoDate: string): string {
+  const dt = parseUtcDate(isoDate);
+  if (!dt) return isoDate;
+  const dow = dt.getUTCDay(); // 0=Sun, 1=Mon..6=Sat
+  // On Sunday, jump to the upcoming Monday (matching getSchoolDayInfo)
+  const offset = dow === 0 ? 1 : -(dow - 1);
+  dt.setUTCDate(dt.getUTCDate() + offset);
+  return toIsoUtc(dt);
+}
+
+export function getWeekDaysList(mondayIso: string): Array<{ dayOfWeek: DayOfWeek; isoDate: string }> {
+  return ([1, 2, 3, 4, 5, 6] as DayOfWeek[]).map((dayOfWeek, idx) => ({
+    dayOfWeek,
+    isoDate: addDaysToIso(mondayIso, idx),
+  }));
+}
+
+export function buildQuarterSchoolDates(
+  quarter: Quarter,
+  qCfg: { startDate: string; endDate: string } | undefined,
+  schedule: ScheduleSlot[]
+): string[] {
+  const fallback = DEFAULT_QUARTER_BOUNDS[quarter];
+  const startDt = parseUtcDate(qCfg?.startDate || '') || parseUtcDate(fallback.startDate);
+  const endDt = parseUtcDate(qCfg?.endDate || '') || parseUtcDate(fallback.endDate);
+  if (!startDt || !endDt || startDt > endDt) return [];
+
+  const includeSaturday =
+    schedule.length === 0 || schedule.some((s) => s.dayOfWeek === 6);
+
+  const result: string[] = [];
+  const cursor = new Date(startDt.getTime());
+  let guard = 0;
+  while (cursor <= endDt && guard < 150) {
+    const dow = cursor.getUTCDay();
+    if (dow !== 0 && (dow !== 6 || includeSaturday)) {
+      result.push(toIsoUtc(cursor));
+    }
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+    guard++;
+  }
+  return result;
+}
+
+export function findQuarterForDate(
+  isoDate: string,
+  quarters: DiarySettings['quarters'],
+  fallbackQuarter: Quarter
+): Quarter {
+  for (const q of [1, 2, 3, 4] as Quarter[]) {
+    const cfg = quarters[q] || DEFAULT_QUARTER_BOUNDS[q];
+    if (isoDate >= cfg.startDate && isoDate <= cfg.endDate) {
+      return q;
+    }
+  }
+  return fallbackQuarter;
+}
+
+

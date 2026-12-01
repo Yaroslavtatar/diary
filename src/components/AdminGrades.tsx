@@ -1,31 +1,65 @@
 import React, { useMemo, useState } from 'react';
-import { Trash2, Plus, CheckCircle2, BookPlus, Table2, ListPlus } from 'lucide-react';
+import {
+  BookPlus,
+  CalendarDays,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  ListPlus,
+  Plus,
+  Table2,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { useDiary } from '../context/DiaryContext';
-import { GradeValue, Quarter } from '../types/diary';
-import { formatDateRu, getTodayIsoDate } from '../utils/gradeMath';
+import { AttendanceMark, GradeValue, Subject } from '../types/diary';
+import {
+  addDaysToIso,
+  DAY_NAMES,
+  findQuarterForDate,
+  formatDateRu,
+  formatShortDate,
+  getDayOfWeekFromIso,
+  getTodayIsoDate,
+} from '../utils/gradeMath';
 import { GradeTile, getGradeSurfaceClass } from './GradeBadge';
 import { JournalGrid } from './JournalGrid';
+import { WhatIfModal } from './WhatIfModal';
 
 export const AdminGrades: React.FC = () => {
-  const [viewMode, setViewMode] = useState<'journal' | 'form'>('journal');
+  const [viewMode, setViewMode] = useState<'journal' | 'day' | 'form'>('journal');
   const {
     state,
     selectedQuarter,
     addGrade,
     deleteGrade,
+    setAttendance,
     addHomework,
     deleteHomework,
     toggleHomework,
     setActiveTab,
   } = useDiary();
 
+  // Form mode state
   const [subjectId, setSubjectId] = useState<string>(state.subjects[0]?.id || '');
   const [gradeValue, setGradeValue] = useState<GradeValue>(5);
   const [workTypeId, setWorkTypeId] = useState<string>(
-    state.settings.workTypes[0]?.id || 'control'
+    state.settings.workTypes[state.settings.workTypes.length - 1]?.id ||
+      state.settings.workTypes[0]?.id ||
+      'control'
   );
   const [date, setDate] = useState<string>(getTodayIsoDate());
   const [comment, setComment] = useState<string>('');
+
+  // Day mode state
+  const [dayDate, setDayDate] = useState<string>(getTodayIsoDate());
+  const [dayWorkTypeId, setDayWorkTypeId] = useState<string>(
+    state.settings.workTypes[state.settings.workTypes.length - 1]?.id ||
+      state.settings.workTypes[0]?.id ||
+      'homework'
+  );
+  const [dayComment, setDayComment] = useState<string>('');
+  const [modalSubject, setModalSubject] = useState<Subject | null>(null);
 
   // Homework form
   const [hwSubjectId, setHwSubjectId] = useState<string>(state.subjects[0]?.id || '');
@@ -39,21 +73,23 @@ export const AdminGrades: React.FC = () => {
   const activeHwSubjectId =
     state.subjects.find((s) => s.id === hwSubjectId)?.id || state.subjects[0]?.id || '';
 
-  const handleSelectWorkType = (id: string) => {
-    setWorkTypeId(id);
-  };
-
   const handleSubmitGrade = (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeSubjectId) return;
+    const targetDate = date || getTodayIsoDate();
+    const targetQuarter = findQuarterForDate(
+      targetDate,
+      state.settings.quarters,
+      selectedQuarter
+    );
 
     addGrade({
       subjectId: activeSubjectId,
       value: gradeValue,
       workTypeId,
       weight: 2,
-      quarter: selectedQuarter,
-      date: date || getTodayIsoDate(),
+      quarter: targetQuarter,
+      date: targetDate,
       comment: comment.trim() || undefined,
     });
     setComment('');
@@ -62,11 +98,13 @@ export const AdminGrades: React.FC = () => {
   const handleSubmitHomework = (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeHwSubjectId || !hwText.trim()) return;
+    const due = hwDueDate || getTodayIsoDate();
+    const q = findQuarterForDate(due, state.settings.quarters, selectedQuarter);
     addHomework({
       subjectId: activeHwSubjectId,
       text: hwText.trim(),
-      dueDate: hwDueDate || getTodayIsoDate(),
-      quarter: selectedQuarter,
+      dueDate: due,
+      quarter: q,
       done: false,
     });
     setHwText('');
@@ -84,6 +122,26 @@ export const AdminGrades: React.FC = () => {
       .filter((h) => h.quarter === selectedQuarter)
       .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
   }, [state.homework, selectedQuarter]);
+
+  // Day mode computations
+  const dayOfWeek = getDayOfWeekFromIso(dayDate);
+  const dayQuarter = findQuarterForDate(dayDate, state.settings.quarters, selectedQuarter);
+  const daySlots = useMemo(() => {
+    if (dayOfWeek === 0) return [];
+    return state.schedule
+      .filter((s) => s.dayOfWeek === dayOfWeek)
+      .sort((a, b) => a.lessonNumber - b.lessonNumber);
+  }, [state.schedule, dayOfWeek]);
+
+  const scheduledSubjectIdsForDay = useMemo(
+    () => new Set(daySlots.map((s) => s.subjectId)),
+    [daySlots]
+  );
+
+  const otherSubjectsForDay = useMemo(
+    () => state.subjects.filter((s) => !scheduledSubjectIdsForDay.has(s.id)),
+    [state.subjects, scheduledSubjectIdsForDay]
+  );
 
   const getSubjectById = (id: string) => state.subjects.find((s) => s.id === id);
 
@@ -107,6 +165,129 @@ export const AdminGrades: React.FC = () => {
     );
   }
 
+  const renderDaySubjectRow = (
+    subj: Subject,
+    lessonMeta?: { lessonNumber: number; startTime: string; room: string }
+  ) => {
+    const dayGrades = state.grades.filter(
+      (g) => g.subjectId === subj.id && g.date === dayDate
+    );
+    const dayAtt = state.attendance.find(
+      (a) => a.subjectId === subj.id && a.date === dayDate
+    );
+
+    return (
+      <div
+        key={lessonMeta ? `${subj.id}-${lessonMeta.lessonNumber}` : subj.id}
+        className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 py-3.5 hover:bg-slate-800/20 transition-colors"
+      >
+        <div className="flex items-center gap-3 min-w-0">
+          {lessonMeta && (
+            <span className="font-mono tabular-nums text-xs text-slate-500 w-5 shrink-0">
+              {lessonMeta.lessonNumber}.
+            </span>
+          )}
+          <span
+            className="h-2.5 w-2.5 rounded-xs shrink-0"
+            style={{ backgroundColor: subj.color }}
+          />
+          <div className="min-w-0">
+            <button
+              type="button"
+              onClick={() => setModalSubject(subj)}
+              title="Открыть все дни этого предмета"
+              className="text-sm font-medium text-slate-100 hover:text-indigo-300 transition-colors truncate text-left block"
+            >
+              {subj.name}
+            </button>
+            <div className="text-[11px] text-slate-500 font-mono tabular-nums">
+              {lessonMeta
+                ? `${lessonMeta.startTime} · каб. ${lessonMeta.room || subj.defaultRoom || '—'}`
+                : subj.teacher || 'Вне расписания на этот день'}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-1.5 min-h-[28px]">
+            {dayGrades.map((g) => (
+              <button
+                key={g.id}
+                type="button"
+                onClick={() => deleteGrade(g.id)}
+                title="Удалить оценку"
+                className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 font-mono text-xs font-bold ${getGradeSurfaceClass(
+                  g.value
+                )}`}
+              >
+                <span>{g.value}</span>
+                <X className="h-3 w-3 opacity-70" />
+              </button>
+            ))}
+            {dayAtt && (
+              <button
+                type="button"
+                onClick={() => setAttendance(subj.id, dayDate, dayQuarter, null)}
+                title="Снять отметку"
+                className="inline-flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-amber-300"
+              >
+                {dayAtt.mark}
+                <X className="h-2.5 w-2.5 opacity-70" />
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1">
+            {([5, 4, 3, 2] as GradeValue[]).map((val) => (
+              <button
+                key={val}
+                type="button"
+                onClick={() =>
+                  addGrade({
+                    subjectId: subj.id,
+                    value: val,
+                    workTypeId: dayWorkTypeId,
+                    weight: 2,
+                    quarter: dayQuarter,
+                    date: dayDate,
+                    comment: dayComment.trim() || undefined,
+                  })
+                }
+                className={`h-8 w-8 rounded border font-mono text-xs font-bold transition-all hover:brightness-125 ${getGradeSurfaceClass(
+                  val
+                )}`}
+              >
+                {val}
+              </button>
+            ))}
+
+            <span className="mx-0.5 text-slate-700">|</span>
+
+            {(['Н', 'У', 'Б'] as AttendanceMark[]).map((mark) => {
+              const active = dayAtt?.mark === mark;
+              return (
+                <button
+                  key={mark}
+                  type="button"
+                  onClick={() =>
+                    setAttendance(subj.id, dayDate, dayQuarter, active ? null : mark)
+                  }
+                  className={`h-8 w-7 rounded border font-mono text-[11px] font-semibold transition-colors ${
+                    active
+                      ? 'border-amber-500 bg-amber-500/20 text-amber-300'
+                      : 'border-slate-700 bg-[#0B0F17] text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {mark}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -115,7 +296,7 @@ export const AdminGrades: React.FC = () => {
             Админка: Выставление оценок и ДЗ
           </h2>
           <p className="text-xs text-slate-400 mt-0.5">
-            Мгновенное добавление оценок — без пароля, сразу пересчитывается у ученика
+            Выставляй оценки в таблице, за конкретный день или по каждому предмету отдельно
           </p>
         </div>
 
@@ -134,6 +315,18 @@ export const AdminGrades: React.FC = () => {
           </button>
           <button
             type="button"
+            onClick={() => setViewMode('day')}
+            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+              viewMode === 'day'
+                ? 'bg-indigo-600 text-white'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <CalendarDays className="h-3.5 w-3.5" />
+            За день
+          </button>
+          <button
+            type="button"
             onClick={() => setViewMode('form')}
             className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
               viewMode === 'form'
@@ -149,75 +342,65 @@ export const AdminGrades: React.FC = () => {
 
       {viewMode === 'journal' ? (
         <JournalGrid editable={true} />
-      ) : (
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Left: Fast Grade Entry + Homework Entry */}
-        <div className="lg:col-span-6 space-y-6">
-          <form
-            onSubmit={handleSubmitGrade}
-            className="rounded-xl border border-slate-800 bg-[#111827] p-5 space-y-4"
-          >
-            <h3 className="text-base font-semibold text-slate-100">Выставить оценку</h3>
-
-            {/* Subject Pills/Buttons */}
-            <div>
-              <label className="block text-xs text-slate-400 mb-2">Предмет</label>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                {state.subjects.map((subj) => (
+      ) : viewMode === 'day' ? (
+        <div className="space-y-5">
+          {/* Day Picker & Defaults Bar */}
+          <div className="rounded-xl border border-slate-800 bg-[#111827] p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-1 rounded-lg border border-slate-700 bg-[#0B0F17] p-0.5">
                   <button
-                    key={subj.id}
                     type="button"
-                    onClick={() => setSubjectId(subj.id)}
-                    className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-left text-xs font-medium transition-colors truncate ${
-                      activeSubjectId === subj.id
-                        ? 'border-indigo-500 bg-indigo-500/15 text-white'
-                        : 'border-slate-800 bg-[#0B0F17] text-slate-300 hover:border-slate-700'
-                    }`}
+                    onClick={() => setDayDate((d) => addDaysToIso(d, -1))}
+                    className="rounded p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+                    title="Предыдущий день"
+                    aria-label="Предыдущий день"
                   >
-                    <span
-                      className="h-2 w-2 rounded-xs shrink-0"
-                      style={{ backgroundColor: subj.color }}
-                    />
-                    <span className="truncate">{subj.name}</span>
+                    <ChevronLeft className="h-3.5 w-3.5" />
                   </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Grade Value Buttons */}
-            <div>
-              <label className="block text-xs text-slate-400 mb-2">Оценка</label>
-              <div className="grid grid-cols-4 gap-2.5">
-                {([5, 4, 3, 2] as GradeValue[]).map((val) => (
+                  <input
+                    type="date"
+                    value={dayDate}
+                    onChange={(e) => e.target.value && setDayDate(e.target.value)}
+                    className="bg-transparent px-2 py-1 font-mono text-xs text-slate-100 focus:outline-none"
+                  />
                   <button
-                    key={val}
                     type="button"
-                    onClick={() => setGradeValue(val)}
-                    className={`h-12 rounded-lg border font-mono text-xl font-bold transition-all ${
-                      gradeValue === val
-                        ? `${getGradeSurfaceClass(val)} ring-2 ring-indigo-500/70`
-                        : 'border-slate-800 bg-[#0B0F17] text-slate-400 hover:text-slate-200'
-                    }`}
+                    onClick={() => setDayDate((d) => addDaysToIso(d, 1))}
+                    className="rounded p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+                    title="Следующий день"
+                    aria-label="Следующий день"
                   >
-                    {val}
+                    <ChevronRight className="h-3.5 w-3.5" />
                   </button>
-                ))}
-              </div>
-            </div>
+                </div>
 
-            {/* Work Type */}
-            <div>
-              <label className="block text-xs text-slate-400 mb-1.5">Тип работы</label>
-              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setDayDate(getTodayIsoDate())}
+                  className="rounded-lg border border-slate-700 bg-[#0B0F17] px-3 py-1.5 text-xs font-medium text-indigo-300 hover:bg-slate-800 transition-colors"
+                >
+                  Сегодня
+                </button>
+
+                <span className="text-xs text-slate-400">
+                  {dayOfWeek === 0 ? 'Воскресенье' : DAY_NAMES[dayOfWeek]}
+                  <span className="mx-1.5 text-slate-600">·</span>
+                  {state.settings.quarters[dayQuarter].label}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-xs text-slate-400 mr-1">Тип:</span>
                 {state.settings.workTypes.map((wt) => (
                   <button
                     key={wt.id}
                     type="button"
-                    onClick={() => handleSelectWorkType(wt.id)}
-                    className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
-                      workTypeId === wt.id
+                    onClick={() => setDayWorkTypeId(wt.id)}
+                    className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap ${
+                      dayWorkTypeId === wt.id
                         ? 'bg-indigo-600 text-white'
-                        : 'bg-[#0B0F17] border border-slate-800 text-slate-300 hover:border-slate-700'
+                        : 'border border-slate-800 bg-[#0B0F17] text-slate-300 hover:border-slate-700'
                     }`}
                   >
                     {wt.shortLabel}
@@ -226,56 +409,256 @@ export const AdminGrades: React.FC = () => {
               </div>
             </div>
 
-            {/* Date & Comment */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <input
+              type="text"
+              value={dayComment}
+              onChange={(e) => setDayComment(e.target.value)}
+              placeholder="Комментарий к оценкам за этот день (необязательно)"
+              className="w-full rounded-lg border border-slate-800 bg-[#0B0F17] px-3 py-2 text-xs text-slate-100 placeholder:text-slate-600 focus:border-indigo-500 focus:outline-none"
+            />
+          </div>
+
+          {/* Scheduled Lessons for Selected Day */}
+          <section className="rounded-xl border border-slate-800 bg-[#111827] overflow-hidden">
+            <div className="border-b border-slate-800 px-5 py-3.5 flex items-center justify-between">
+              <h3 className="text-base font-semibold text-slate-100">
+                Уроки по расписанию · {formatShortDate(dayDate)}
+              </h3>
+              <span className="text-xs text-slate-500">
+                Клик по названию предмета откроет все его дни
+              </span>
+            </div>
+
+            {daySlots.length === 0 ? (
+              <div className="p-6 text-center text-xs text-slate-500">
+                На {dayOfWeek === 0 ? 'воскресенье' : DAY_NAMES[dayOfWeek].toLowerCase()} уроков в
+                расписании нет
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-800/80">
+                {daySlots.map((slot) => {
+                  const subj = getSubjectById(slot.subjectId);
+                  if (!subj) return null;
+                  return renderDaySubjectRow(subj, {
+                    lessonNumber: slot.lessonNumber,
+                    startTime: slot.startTime,
+                    room: slot.room,
+                  });
+                })}
+              </div>
+            )}
+          </section>
+
+          {/* Remaining Subjects Not in This Day's Schedule */}
+          {otherSubjectsForDay.length > 0 && (
+            <section className="rounded-xl border border-slate-800 bg-[#111827] overflow-hidden">
+              <div className="border-b border-slate-800 px-5 py-3.5">
+                <h3 className="text-sm font-semibold text-slate-300">
+                  Остальные предметы за {formatShortDate(dayDate)}
+                </h3>
+              </div>
+              <div className="divide-y divide-slate-800/80">
+                {otherSubjectsForDay.map((subj) => renderDaySubjectRow(subj))}
+              </div>
+            </section>
+          )}
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Left: Fast Grade Entry + Homework Entry */}
+          <div className="lg:col-span-6 space-y-6">
+            <form
+              onSubmit={handleSubmitGrade}
+              className="rounded-xl border border-slate-800 bg-[#111827] p-5 space-y-4"
+            >
+              <h3 className="text-base font-semibold text-slate-100">Выставить оценку</h3>
+
+              {/* Subject Buttons */}
               <div>
-                <label className="block text-xs text-slate-400 mb-1.5">Дата</label>
-                <input
-                  type="date"
-                  value={date}
-                  onChange={(e) => setDate(e.target.value)}
-                  className="w-full rounded-lg border border-slate-800 bg-[#0B0F17] px-3 py-2 font-mono text-xs text-slate-100 focus:border-indigo-500 focus:outline-none"
-                />
+                <div className="flex items-center justify-between mb-2">
+                  <label className="text-xs text-slate-400">Предмет</label>
+                  {activeSubjectId && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const subj = getSubjectById(activeSubjectId);
+                        if (subj) setModalSubject(subj);
+                      }}
+                      className="text-xs text-indigo-400 hover:text-indigo-300"
+                    >
+                      Все дни предмета
+                    </button>
+                  )}
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {state.subjects.map((subj) => (
+                    <button
+                      key={subj.id}
+                      type="button"
+                      onClick={() => setSubjectId(subj.id)}
+                      className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-left text-xs font-medium transition-colors truncate ${
+                        activeSubjectId === subj.id
+                          ? 'border-indigo-500 bg-indigo-500/15 text-white'
+                          : 'border-slate-800 bg-[#0B0F17] text-slate-300 hover:border-slate-700'
+                      }`}
+                    >
+                      <span
+                        className="h-2 w-2 rounded-xs shrink-0"
+                        style={{ backgroundColor: subj.color }}
+                      />
+                      <span className="truncate">{subj.name}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Grade Value Buttons */}
+              <div>
+                <label className="block text-xs text-slate-400 mb-2">Оценка</label>
+                <div className="grid grid-cols-4 gap-2.5">
+                  {([5, 4, 3, 2] as GradeValue[]).map((val) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => setGradeValue(val)}
+                      className={`h-12 rounded-lg border font-mono text-xl font-bold transition-all ${
+                        gradeValue === val
+                          ? `${getGradeSurfaceClass(val)} ring-2 ring-indigo-500/70`
+                          : 'border-slate-800 bg-[#0B0F17] text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {val}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Work Type */}
+              <div>
+                <label className="block text-xs text-slate-400 mb-1.5">Тип работы</label>
+                <div className="flex flex-wrap gap-1.5">
+                  {state.settings.workTypes.map((wt) => (
+                    <button
+                      key={wt.id}
+                      type="button"
+                      onClick={() => setWorkTypeId(wt.id)}
+                      className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                        workTypeId === wt.id
+                          ? 'bg-indigo-600 text-white'
+                          : 'bg-[#0B0F17] border border-slate-800 text-slate-300 hover:border-slate-700'
+                      }`}
+                    >
+                      {wt.shortLabel}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Date & Comment */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1.5">Дата</label>
+                  <input
+                    type="date"
+                    value={date}
+                    onChange={(e) => setDate(e.target.value)}
+                    className="w-full rounded-lg border border-slate-800 bg-[#0B0F17] px-3 py-2 font-mono text-xs text-slate-100 focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1.5">
+                    Комментарий (тема работы)
+                  </label>
+                  <input
+                    type="text"
+                    value={comment}
+                    onChange={(e) => setComment(e.target.value)}
+                    placeholder="Напр.: Контрольная №3"
+                    className="w-full rounded-lg border border-slate-800 bg-[#0B0F17] px-3 py-2 text-xs text-slate-100 placeholder:text-slate-600 focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-indigo-500 transition-colors"
+              >
+                <Plus className="h-4 w-4" />
+                Выставить оценку {gradeValue}
+              </button>
+            </form>
+
+            {/* Add Homework Form */}
+            <form
+              onSubmit={handleSubmitHomework}
+              className="rounded-xl border border-slate-800 bg-[#111827] p-5 space-y-4"
+            >
+              <h3 className="text-base font-semibold text-slate-100">
+                Добавить домашнее задание
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1.5">Предмет</label>
+                  <select
+                    value={activeHwSubjectId}
+                    onChange={(e) => setHwSubjectId(e.target.value)}
+                    className="w-full rounded-lg border border-slate-800 bg-[#0B0F17] px-3 py-2 text-xs text-slate-100 focus:border-indigo-500 focus:outline-none"
+                  >
+                    {state.subjects.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1.5">Сдать до</label>
+                  <input
+                    type="date"
+                    value={hwDueDate}
+                    onChange={(e) => setHwDueDate(e.target.value)}
+                    className="w-full rounded-lg border border-slate-800 bg-[#0B0F17] px-3 py-2 font-mono text-xs text-slate-100 focus:border-indigo-500 focus:outline-none"
+                  />
+                </div>
               </div>
               <div>
-                <label className="block text-xs text-slate-400 mb-1.5">
-                  Комментарий (тема работы)
-                </label>
-                <input
-                  type="text"
-                  value={comment}
-                  onChange={(e) => setComment(e.target.value)}
-                  placeholder="Напр.: Контрольная №3"
+                <label className="block text-xs text-slate-400 mb-1.5">Задание</label>
+                <textarea
+                  rows={2}
+                  value={hwText}
+                  onChange={(e) => setHwText(e.target.value)}
+                  placeholder="Параграф, номера задач или страница учебника..."
                   className="w-full rounded-lg border border-slate-800 bg-[#0B0F17] px-3 py-2 text-xs text-slate-100 placeholder:text-slate-600 focus:border-indigo-500 focus:outline-none"
                 />
               </div>
-            </div>
+              <button
+                type="submit"
+                disabled={!hwText.trim()}
+                className="w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-xs font-medium text-slate-100 hover:bg-slate-700 disabled:opacity-40 transition-colors"
+              >
+                Сохранить домашнее задание
+              </button>
+            </form>
+          </div>
 
-            <button
-              type="submit"
-              className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-indigo-500 transition-colors"
-            >
-              <Plus className="h-4 w-4" />
-              Выставить оценку {gradeValue}
-            </button>
-          </form>
-
-          {/* Add Homework Form */}
-          <form
-            onSubmit={handleSubmitHomework}
-            className="rounded-xl border border-slate-800 bg-[#111827] p-5 space-y-4"
-          >
-            <h3 className="text-base font-semibold text-slate-100">
-              Добавить домашнее задание
-            </h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs text-slate-400 mb-1.5">Предмет</label>
+          {/* Right: Manage Existing Grades & Homework */}
+          <div className="lg:col-span-6 space-y-6">
+            <section className="rounded-xl border border-slate-800 bg-[#111827] overflow-hidden">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 px-5 py-4">
+                <div>
+                  <h3 className="text-base font-semibold text-slate-100">
+                    Журнал оценок ({filteredGrades.length})
+                  </h3>
+                  <p className="text-xs text-slate-400">
+                    {state.settings.quarters[selectedQuarter].label}
+                  </p>
+                </div>
                 <select
-                  value={activeHwSubjectId}
-                  onChange={(e) => setHwSubjectId(e.target.value)}
-                  className="w-full rounded-lg border border-slate-800 bg-[#0B0F17] px-3 py-2 text-xs text-slate-100 focus:border-indigo-500 focus:outline-none"
+                  value={historyFilterSubject}
+                  onChange={(e) => setHistoryFilterSubject(e.target.value)}
+                  className="rounded-lg border border-slate-800 bg-[#0B0F17] px-3 py-1.5 text-xs text-slate-200 focus:border-indigo-500 focus:outline-none"
                 >
+                  <option value="all">Все предметы</option>
                   {state.subjects.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.name}
@@ -283,169 +666,127 @@ export const AdminGrades: React.FC = () => {
                   ))}
                 </select>
               </div>
-              <div>
-                <label className="block text-xs text-slate-400 mb-1.5">Сдать до</label>
-                <input
-                  type="date"
-                  value={hwDueDate}
-                  onChange={(e) => setHwDueDate(e.target.value)}
-                  className="w-full rounded-lg border border-slate-800 bg-[#0B0F17] px-3 py-2 font-mono text-xs text-slate-100 focus:border-indigo-500 focus:outline-none"
-                />
-              </div>
-            </div>
-            <div>
-              <label className="block text-xs text-slate-400 mb-1.5">Задание</label>
-              <textarea
-                rows={2}
-                value={hwText}
-                onChange={(e) => setHwText(e.target.value)}
-                placeholder="Параграф, номера задач или страница учебника..."
-                className="w-full rounded-lg border border-slate-800 bg-[#0B0F17] px-3 py-2 text-xs text-slate-100 placeholder:text-slate-600 focus:border-indigo-500 focus:outline-none"
-              />
-            </div>
-            <button
-              type="submit"
-              disabled={!hwText.trim()}
-              className="w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-xs font-medium text-slate-100 hover:bg-slate-700 disabled:opacity-40 transition-colors"
-            >
-              Сохранить домашнее задание
-            </button>
-          </form>
-        </div>
 
-        {/* Right: Manage Existing Grades & Homework */}
-        <div className="lg:col-span-6 space-y-6">
-          <section className="rounded-xl border border-slate-800 bg-[#111827] overflow-hidden">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 px-5 py-4">
-              <div>
-                <h3 className="text-base font-semibold text-slate-100">
-                  Журнал оценок ({filteredGrades.length})
-                </h3>
-                <p className="text-xs text-slate-400">
-                  {state.settings.quarters[selectedQuarter].label}
-                </p>
-              </div>
-              <select
-                value={historyFilterSubject}
-                onChange={(e) => setHistoryFilterSubject(e.target.value)}
-                className="rounded-lg border border-slate-800 bg-[#0B0F17] px-3 py-1.5 text-xs text-slate-200 focus:border-indigo-500 focus:outline-none"
-              >
-                <option value="all">Все предметы</option>
-                {state.subjects.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {filteredGrades.length === 0 ? (
-              <div className="p-8 text-center text-xs text-slate-500">
-                В этой четверти пока нет оценок по выбранному фильтру
-              </div>
-            ) : (
-              <div className="divide-y divide-slate-800/80 max-h-[420px] overflow-y-auto">
-                {filteredGrades.map((g) => {
-                  const subj = getSubjectById(g.subjectId);
-                  const wt = state.settings.workTypes.find((w) => w.id === g.workTypeId);
-                  return (
-                    <div
-                      key={g.id}
-                      className="flex items-center justify-between gap-3 px-5 py-3 hover:bg-slate-800/25"
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <GradeTile value={g.value} weight={g.weight} size="sm" />
-                        <div className="min-w-0">
-                          <div className="text-sm font-medium text-slate-100 truncate">
-                            {subj?.name || 'Предмет'}
-                          </div>
-                          <div className="text-xs text-slate-400 truncate">
-                            {wt?.shortLabel || 'Работа'} ·{' '}
-                            <span className="font-mono tabular-nums">
-                              {formatDateRu(g.date)}
-                            </span>
-                            {g.comment ? ` · ${g.comment}` : ''}
+              {filteredGrades.length === 0 ? (
+                <div className="p-8 text-center text-xs text-slate-500">
+                  В этой четверти пока нет оценок по выбранному фильтру
+                </div>
+              ) : (
+                <div className="divide-y divide-slate-800/80 max-h-[420px] overflow-y-auto">
+                  {filteredGrades.map((g) => {
+                    const subj = getSubjectById(g.subjectId);
+                    const wt = state.settings.workTypes.find((w) => w.id === g.workTypeId);
+                    return (
+                      <div
+                        key={g.id}
+                        className="flex items-center justify-between gap-3 px-5 py-3 hover:bg-slate-800/25"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <GradeTile value={g.value} weight={g.weight} size="sm" />
+                          <div className="min-w-0">
+                            <button
+                              type="button"
+                              onClick={() => subj && setModalSubject(subj)}
+                              className="text-sm font-medium text-slate-100 hover:text-indigo-300 truncate text-left block"
+                            >
+                              {subj?.name || 'Предмет'}
+                            </button>
+                            <div className="text-xs text-slate-400 truncate">
+                              {wt?.shortLabel || 'Работа'} ·{' '}
+                              <span className="font-mono tabular-nums">
+                                {formatDateRu(g.date)}
+                              </span>
+                              {g.comment ? ` · ${g.comment}` : ''}
+                            </div>
                           </div>
                         </div>
+                        <button
+                          type="button"
+                          onClick={() => deleteGrade(g.id)}
+                          className="rounded-md p-2 text-slate-500 hover:bg-rose-500/15 hover:text-rose-400 transition-colors shrink-0"
+                          title="Удалить оценку"
+                          aria-label="Удалить оценку"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => deleteGrade(g.id)}
-                        className="rounded-md p-2 text-slate-500 hover:bg-rose-500/15 hover:text-rose-400 transition-colors shrink-0"
-                        title="Удалить оценку"
-                        aria-label="Удалить оценку"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </section>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
 
-          {/* Homework Manager */}
-          <section className="rounded-xl border border-slate-800 bg-[#111827] overflow-hidden">
-            <div className="border-b border-slate-800 px-5 py-4">
-              <h3 className="text-base font-semibold text-slate-100">
-                Список заданий ({quarterHomework.length})
-              </h3>
-            </div>
-            {quarterHomework.length === 0 ? (
-              <div className="p-6 text-center text-xs text-slate-500">
-                Нет домашних заданий
+            {/* Homework Manager */}
+            <section className="rounded-xl border border-slate-800 bg-[#111827] overflow-hidden">
+              <div className="border-b border-slate-800 px-5 py-4">
+                <h3 className="text-base font-semibold text-slate-100">
+                  Список заданий ({quarterHomework.length})
+                </h3>
               </div>
-            ) : (
-              <div className="divide-y divide-slate-800/80 max-h-[280px] overflow-y-auto">
-                {quarterHomework.map((hw) => {
-                  const subj = getSubjectById(hw.subjectId);
-                  return (
-                    <div
-                      key={hw.id}
-                      className="flex items-start justify-between gap-3 px-5 py-3 hover:bg-slate-800/25"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2 text-xs">
-                          <button
-                            type="button"
-                            onClick={() => toggleHomework(hw.id)}
-                            className={`inline-flex items-center gap-1 font-medium ${
-                              hw.done ? 'text-emerald-400' : 'text-slate-300'
+              {quarterHomework.length === 0 ? (
+                <div className="p-6 text-center text-xs text-slate-500">
+                  Нет домашних заданий
+                </div>
+              ) : (
+                <div className="divide-y divide-slate-800/80 max-h-[280px] overflow-y-auto">
+                  {quarterHomework.map((hw) => {
+                    const subj = getSubjectById(hw.subjectId);
+                    return (
+                      <div
+                        key={hw.id}
+                        className="flex items-start justify-between gap-3 px-5 py-3 hover:bg-slate-800/25"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 text-xs">
+                            <button
+                              type="button"
+                              onClick={() => toggleHomework(hw.id)}
+                              className={`inline-flex items-center gap-1 font-medium ${
+                                hw.done ? 'text-emerald-400' : 'text-slate-300'
+                              }`}
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              {subj?.name || 'Предмет'}
+                            </button>
+                            <span className="text-slate-600">·</span>
+                            <span className="font-mono text-slate-400">
+                              {formatDateRu(hw.dueDate)}
+                            </span>
+                          </div>
+                          <p
+                            className={`mt-1 text-xs ${
+                              hw.done ? 'line-through text-slate-500' : 'text-slate-300'
                             }`}
                           >
-                            <CheckCircle2 className="h-3.5 w-3.5" />
-                            {subj?.name || 'Предмет'}
-                          </button>
-                          <span className="text-slate-600">·</span>
-                          <span className="font-mono text-slate-400">
-                            {formatDateRu(hw.dueDate)}
-                          </span>
+                            {hw.text}
+                          </p>
                         </div>
-                        <p
-                          className={`mt-1 text-xs ${
-                            hw.done ? 'line-through text-slate-500' : 'text-slate-300'
-                          }`}
+                        <button
+                          type="button"
+                          onClick={() => deleteHomework(hw.id)}
+                          className="rounded-md p-1.5 text-slate-500 hover:bg-rose-500/15 hover:text-rose-400 transition-colors shrink-0"
+                          title="Удалить задание"
+                          aria-label="Удалить задание"
                         >
-                          {hw.text}
-                        </p>
+                          <Trash2 className="h-4 w-4" />
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => deleteHomework(hw.id)}
-                        className="rounded-md p-1.5 text-slate-500 hover:bg-rose-500/15 hover:text-rose-400 transition-colors shrink-0"
-                        title="Удалить задание"
-                        aria-label="Удалить задание"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </section>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          </div>
         </div>
-      </div>
+      )}
+
+      {modalSubject && (
+        <WhatIfModal
+          subject={modalSubject}
+          quarter={selectedQuarter}
+          initialTab="days"
+          onClose={() => setModalSubject(null)}
+        />
       )}
     </div>
   );

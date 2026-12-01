@@ -12,8 +12,14 @@ import {
   X,
 } from 'lucide-react';
 import { useDiary } from '../context/DiaryContext';
-import { AttendanceMark, GradeEntry, GradeValue, Quarter, ScheduleSlot, Subject } from '../types/diary';
-import { calculateSubjectStats, getTodayIsoDate } from '../utils/gradeMath';
+import { AttendanceMark, GradeEntry, GradeValue, Subject } from '../types/diary';
+import {
+  buildQuarterSchoolDates,
+  calculateSubjectStats,
+  formatShortDate,
+  getTodayIsoDate,
+  getWeekdayShort,
+} from '../utils/gradeMath';
 import { getGradeSurfaceClass, getGradeTextClass } from './GradeBadge';
 import { WhatIfModal } from './WhatIfModal';
 
@@ -24,69 +30,6 @@ interface JournalGridProps {
 interface ActiveCell {
   subjectId: string;
   date: string;
-}
-
-const DEFAULT_QUARTER_BOUNDS: Record<Quarter, { startDate: string; endDate: string }> = {
-  1: { startDate: '2026-09-01', endDate: '2026-10-25' },
-  2: { startDate: '2026-11-05', endDate: '2026-12-30' },
-  3: { startDate: '2027-01-11', endDate: '2027-03-21' },
-  4: { startDate: '2027-04-01', endDate: '2027-05-25' },
-};
-
-const WEEKDAY_SHORT_RU = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
-
-function parseUtcDate(isoDate: string): Date | null {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return null;
-  const [y, m, d] = isoDate.split('-').map(Number);
-  const dt = new Date(Date.UTC(y, m - 1, d));
-  return Number.isNaN(dt.getTime()) ? null : dt;
-}
-
-function toIsoUtc(dt: Date): string {
-  const y = dt.getUTCFullYear();
-  const m = String(dt.getUTCMonth() + 1).padStart(2, '0');
-  const d = String(dt.getUTCDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
-
-function getWeekdayShort(isoDate: string): string {
-  const dt = parseUtcDate(isoDate);
-  if (!dt) return '';
-  return WEEKDAY_SHORT_RU[dt.getUTCDay()] || '';
-}
-
-function buildQuarterSchoolDates(
-  quarter: Quarter,
-  qCfg: { startDate: string; endDate: string } | undefined,
-  schedule: ScheduleSlot[]
-): string[] {
-  const fallback = DEFAULT_QUARTER_BOUNDS[quarter];
-  const startDt = parseUtcDate(qCfg?.startDate || '') || parseUtcDate(fallback.startDate);
-  const endDt = parseUtcDate(qCfg?.endDate || '') || parseUtcDate(fallback.endDate);
-  if (!startDt || !endDt || startDt > endDt) return [];
-
-  // Include Mon-Fri always; include Saturday unless user explicitly built a Mon-Fri only schedule
-  const includeSaturday =
-    schedule.length === 0 || schedule.some((s) => s.dayOfWeek === 6);
-
-  const result: string[] = [];
-  const cursor = new Date(startDt.getTime());
-  let guard = 0;
-  while (cursor <= endDt && guard < 150) {
-    const dow = cursor.getUTCDay(); // 0 = Sun, 1..6 = Mon..Sat
-    if (dow !== 0 && (dow !== 6 || includeSaturday)) {
-      result.push(toIsoUtc(cursor));
-    }
-    cursor.setUTCDate(cursor.getUTCDate() + 1);
-    guard++;
-  }
-  return result;
-}
-
-function formatShortDate(isoDate: string): string {
-  const parts = isoDate.split('-');
-  if (parts.length !== 3) return isoDate;
-  return `${parts[2]}.${parts[1]}`;
 }
 
 function parseCellInput(raw: string): {
@@ -143,6 +86,12 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
   const [editingCell, setEditingCell] = useState<ActiveCell | null>(null);
   const [cellDraft, setCellDraft] = useState<string>('');
   const [modalSubject, setModalSubject] = useState<Subject | null>(null);
+  const [modalInitialTab, setModalInitialTab] = useState<'days' | 'whatif'>('days');
+
+  const openSubjectModal = (subj: Subject, tab: 'days' | 'whatif' = 'days') => {
+    setModalInitialTab(tab);
+    setModalSubject(subj);
+  };
 
   // Active work type for keyboard typing and cell inspector
   const [cellWorkTypeId, setCellWorkTypeId] = useState<string>(
@@ -661,9 +610,9 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
                     <div className="h-[42px] px-3 sm:px-4 flex items-center">
                       <button
                         type="button"
-                        onClick={() => setModalSubject(subj)}
+                        onClick={() => openSubjectModal(subj, 'days')}
                         className="flex items-center gap-2 min-w-0 text-left hover:text-indigo-300 transition-colors"
-                        title={subj.name}
+                        title={`${subj.name} — открыть все дни предмета`}
                       >
                         <span
                           className="h-2.5 w-2.5 rounded-xs shrink-0"
@@ -917,7 +866,7 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
                       <div className="h-[42px] flex items-center justify-center">{bCount}</div>
                     </td>
                     <td
-                      onClick={() => setModalSubject(subj)}
+                      onClick={() => openSubjectModal(subj, 'whatif')}
                       title="Открыть калькулятор «Что если?»"
                       className={`border-l border-slate-800 p-0 text-center font-mono tabular-nums font-bold cursor-pointer hover:underline ${getGradeTextClass(
                         stats.average
@@ -1207,7 +1156,7 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
                 <div className="flex flex-wrap gap-2 mt-1">
                   <button
                     type="button"
-                    onClick={() => setModalSubject(activeCellSubject)}
+                    onClick={() => openSubjectModal(activeCellSubject, 'whatif')}
                     className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-indigo-500"
                   >
                     Открыть «Что если?»
@@ -1233,6 +1182,7 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
         <WhatIfModal
           subject={modalSubject}
           quarter={selectedQuarter}
+          initialTab={modalInitialTab}
           onClose={() => setModalSubject(null)}
         />
       )}

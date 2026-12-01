@@ -13,6 +13,12 @@ export const StudentGrades: React.FC = () => {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<GradeFilter>('all');
   const [modalSubject, setModalSubject] = useState<Subject | null>(null);
+  const [modalInitialTab, setModalInitialTab] = useState<'days' | 'whatif'>('days');
+
+  const openSubjectModal = (subj: Subject, tab: 'days' | 'whatif') => {
+    setModalInitialTab(tab);
+    setModalSubject(subj);
+  };
 
   const rows = useMemo(() => {
     return state.subjects.map((subject) => {
@@ -139,18 +145,25 @@ export const StudentGrades: React.FC = () => {
                       className="hover:bg-slate-800/25 transition-colors align-middle"
                     >
                       <td className="py-3.5 pl-5 pr-3 whitespace-nowrap">
-                        <div className="flex items-center gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() => openSubjectModal(subject, 'days')}
+                          title="Открыть все дни предмета"
+                          className="flex items-center gap-2.5 text-left group"
+                        >
                           <span
                             className="h-2.5 w-2.5 rounded-xs shrink-0"
                             style={{ backgroundColor: subject.color }}
                           />
                           <div>
-                            <div className="font-medium text-slate-100">{subject.name}</div>
+                            <div className="font-medium text-slate-100 group-hover:text-indigo-300 transition-colors">
+                              {subject.name}
+                            </div>
                             <div className="text-[11px] text-slate-500">
                               Цель: {subject.targetGrade} · {stats.count} оц.
                             </div>
                           </div>
-                        </div>
+                        </button>
                       </td>
 
                       <td className="py-3.5 px-3 min-w-[220px]">
@@ -171,7 +184,7 @@ export const StudentGrades: React.FC = () => {
                                   title={`${wt?.label || 'Работа'} · ${formatDateRu(
                                     g.date
                                   )}${g.comment ? ` (${g.comment})` : ''}`}
-                                  onClick={() => setModalSubject(subject)}
+                                  onClick={() => openSubjectModal(subject, 'days')}
                                 />
                               );
                             })}
@@ -256,7 +269,7 @@ export const StudentGrades: React.FC = () => {
                       <td className="py-3.5 pl-3 pr-5 text-right whitespace-nowrap">
                         <button
                           type="button"
-                          onClick={() => setModalSubject(subject)}
+                          onClick={() => openSubjectModal(subject, 'whatif')}
                           className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700/80 bg-[#0B0F17] px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-indigo-500/60 hover:text-indigo-300 transition-colors"
                         >
                           <SlidersHorizontal className="h-3.5 w-3.5" />
@@ -276,6 +289,7 @@ export const StudentGrades: React.FC = () => {
         <WhatIfModal
           subject={modalSubject}
           quarter={selectedQuarter}
+          initialTab={modalInitialTab}
           onClose={() => setModalSubject(null)}
         />
       )}

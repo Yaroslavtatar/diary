@@ -1,9 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import { Award, Coins, Lock, TrendingUp, Wallet } from 'lucide-react';
 import { useDiary } from '../context/DiaryContext';
-import { GradeValue } from '../types/diary';
+import { GradeValue, Subject } from '../types/diary';
 import { formatDateRu, isSubjectExcludedFromBalance, pluralize } from '../utils/gradeMath';
 import { GradeTile, getGradeSurfaceClass, getGradeTextClass } from './GradeBadge';
+import { WhatIfModal } from './WhatIfModal';
 
 type BalanceScope = 'quarter' | 'year';
 
@@ -19,6 +20,7 @@ function formatRubles(amount: number, withSign = false): string {
 export const StudentBalance: React.FC = () => {
   const { state, selectedQuarter, setMode, setActiveTab } = useDiary();
   const [scope, setScope] = useState<BalanceScope>('quarter');
+  const [modalSubject, setModalSubject] = useState<Subject | null>(null);
 
   const prices = state.settings.gradePrices || { 5: 40, 4: 20, 3: 0, 2: 0 };
 
@@ -287,13 +289,18 @@ export const StudentBalance: React.FC = () => {
                   {subjectRows.map(({ subject, excluded, counts, earned }) => (
                     <tr key={subject.id} className="hover:bg-slate-800/20">
                       <td className="py-3 pl-5 pr-3 whitespace-nowrap">
-                        <div className="flex items-center gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() => setModalSubject(subject)}
+                          title="Открыть все дни предмета"
+                          className="flex items-center gap-2.5 text-left hover:text-indigo-300 transition-colors"
+                        >
                           <span
                             className="h-2.5 w-2.5 rounded-xs shrink-0"
                             style={{ backgroundColor: subject.color }}
                           />
                           <span className="font-medium text-slate-100">{subject.name}</span>
-                        </div>
+                        </button>
                       </td>
                       {([5, 4, 3, 2] as GradeValue[]).map((val) => (
                         <td
@@ -379,6 +386,15 @@ export const StudentBalance: React.FC = () => {
           )}
         </section>
       </div>
+
+      {modalSubject && (
+        <WhatIfModal
+          subject={modalSubject}
+          quarter={selectedQuarter}
+          initialTab="days"
+          onClose={() => setModalSubject(null)}
+        />
+      )}
     </div>
   );
 };
