@@ -11,7 +11,7 @@ export const DEFAULT_DIARY_STATE: DiaryState = {
     gradePrices: { 5: 40, 4: 20, 3: 0, 2: 0 },
     quarters: {
       1: { label: '1 четверть', startDate: '2026-09-01', endDate: '2026-10-25' },
-      2: { label: '2 четверть', startDate: '2026-11-05', endDate: '2026-12-28' },
+      2: { label: '2 четверть', startDate: '2026-11-05', endDate: '2026-12-30' },
       3: { label: '3 четверть', startDate: '2027-01-11', endDate: '2027-03-21' },
       4: { label: '4 четверть', startDate: '2027-04-01', endDate: '2027-05-25' },
     },

@@ -399,3 +399,29 @@ export function getTodayIsoDate(now: Date = new Date()): string {
   const d = String(now.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
 }
+
+export function isSubjectExcludedFromBalance(
+  subject?: { name: string; excludeFromBalance?: boolean } | null
+): boolean {
+  if (!subject) return false;
+  if (typeof subject.excludeFromBalance === 'boolean') {
+    return subject.excludeFromBalance;
+  }
+  const n = subject.name.trim().toLowerCase().replace(/ё/g, 'е');
+  if (!n) return false;
+  return (
+    n === 'изо' ||
+    n.startsWith('изо ') ||
+    n.includes('изобразит') ||
+    n.includes('музык') ||
+    n.includes('физр') ||
+    n.includes('физ-р') ||
+    n.includes('физкул') ||
+    n.includes('физическая культ') ||
+    n.includes('физ. культ') ||
+    n.includes('физ.культ') ||
+    n.includes('физ культ') ||
+    n === 'фк'
+  );
+}
+

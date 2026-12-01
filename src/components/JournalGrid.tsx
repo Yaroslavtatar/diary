@@ -28,7 +28,7 @@ interface ActiveCell {
 
 const DEFAULT_QUARTER_BOUNDS: Record<Quarter, { startDate: string; endDate: string }> = {
   1: { startDate: '2026-09-01', endDate: '2026-10-25' },
-  2: { startDate: '2026-11-05', endDate: '2026-12-28' },
+  2: { startDate: '2026-11-05', endDate: '2026-12-30' },
   3: { startDate: '2027-01-11', endDate: '2027-03-21' },
   4: { startDate: '2027-04-01', endDate: '2027-05-25' },
 };
@@ -202,7 +202,12 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
     const container = scrollContainerRef.current;
     if (!container) return;
     if (todayColRef.current) {
-      const targetLeft = Math.max(0, todayColRef.current.offsetLeft - 260);
+      const targetLeft = Math.max(
+        0,
+        todayColRef.current.offsetLeft -
+          container.clientWidth / 2 +
+          todayColRef.current.offsetWidth / 2
+      );
       container.scrollTo({ left: targetLeft, behavior: 'auto' });
     } else {
       container.scrollTo({ left: 0, behavior: 'auto' });
@@ -268,6 +273,18 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
     setActiveCell({ subjectId: nextSubjectId, date: nextDate });
     setEditingCell({ subjectId: nextSubjectId, date: nextDate });
     setCellDraft(getCellDisplayText(nextSubjectId, nextDate));
+
+    const container = scrollContainerRef.current;
+    const targetCol = container?.querySelector<HTMLElement>(`[data-date-col="${nextDate}"]`);
+    if (container && targetCol) {
+      const left = targetCol.offsetLeft;
+      const right = left + targetCol.offsetWidth;
+      if (left < container.scrollLeft) {
+        container.scrollTo({ left, behavior: 'smooth' });
+      } else if (right > container.scrollLeft + container.clientWidth) {
+        container.scrollTo({ left: right - container.clientWidth, behavior: 'smooth' });
+      }
+    }
   };
 
   const handleCellKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -316,7 +333,12 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
     if (!container) return;
     if (dir === 'today' && todayColRef.current) {
       container.scrollTo({
-        left: Math.max(0, todayColRef.current.offsetLeft - 260),
+        left: Math.max(
+          0,
+          todayColRef.current.offsetLeft -
+            container.clientWidth / 2 +
+            todayColRef.current.offsetWidth / 2
+        ),
         behavior: 'smooth',
       });
       return;
@@ -611,25 +633,60 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
         </div>
       )}
 
-      {/* Interactive Matrix Journal Grid */}
-      <div className="relative rounded-xl border border-slate-800 bg-[#111827] overflow-hidden">
-        <div ref={scrollContainerRef} className="overflow-x-auto">
-          <table className="w-max min-w-full border-collapse text-left">
+      {/* Interactive Matrix Journal Grid (3-pane layout so scrolled dates never overlap summary columns) */}
+      <div className="rounded-xl border border-slate-800 bg-[#111827] overflow-hidden flex items-stretch">
+        {/* LEFT PANE: Fixed Subjects Column */}
+        <div
+          className={`shrink-0 border-r border-slate-800 bg-[#111827] ${
+            onlySummary ? 'flex-1 min-w-[160px]' : 'w-[120px] sm:w-[180px]'
+          }`}
+        >
+          <table className="w-full table-fixed border-collapse text-left">
             <thead>
-              {/* Row 1: Date Headers & Quarter Summary Group Header */}
               <tr className="border-b border-slate-800 bg-[#0E1420] text-xs font-medium text-slate-300">
-                <th
-                  rowSpan={2}
-                  className="sticky left-0 z-20 w-[180px] min-w-[180px] border-r border-slate-800 bg-[#0E1420] px-4 py-2.5 align-middle"
-                >
-                  <div className="text-xs font-semibold text-slate-200">Предмет</div>
-                  <div className="text-[11px] font-normal text-slate-500 mt-0.5">
-                    {editable ? 'Ввод с клавиатуры или кликом' : 'Клик по предмету = прогноз'}
+                <th className="p-0 align-middle">
+                  <div className="h-[71px] px-3 sm:px-4 flex flex-col justify-center">
+                    <div className="text-xs font-semibold text-slate-200 truncate">Предмет</div>
+                    <div className="text-[11px] font-normal text-slate-500 mt-0.5 truncate hidden sm:block">
+                      {editable ? 'Ввод с клавиатуры' : 'Клик = прогноз'}
+                    </div>
                   </div>
                 </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-800/80 text-xs">
+              {state.subjects.map((subj) => (
+                <tr key={subj.id} className="hover:bg-slate-800/20">
+                  <td className="p-0">
+                    <div className="h-[42px] px-3 sm:px-4 flex items-center">
+                      <button
+                        type="button"
+                        onClick={() => setModalSubject(subj)}
+                        className="flex items-center gap-2 min-w-0 text-left hover:text-indigo-300 transition-colors"
+                        title={subj.name}
+                      >
+                        <span
+                          className="h-2.5 w-2.5 rounded-xs shrink-0"
+                          style={{ backgroundColor: subj.color }}
+                        />
+                        <span className="font-medium text-slate-100 truncate">{subj.name}</span>
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
 
-                {!onlySummary &&
-                  dateColumns.map((dateStr) => {
+        {/* CENTER PANE: Independently Scrollable Date Columns */}
+        {!onlySummary && (
+          <div ref={scrollContainerRef} className="flex-1 min-w-0 overflow-x-auto bg-[#111827]">
+            <table className="w-max border-collapse text-left">
+              <thead>
+                {/* Row 1: Date Headers (46px + 1px border = 47px) */}
+                <tr className="border-b border-slate-800 bg-[#0E1420] text-xs font-medium text-slate-300">
+                  {dateColumns.map((dateStr) => {
                     const isToday = dateStr === getTodayIsoDate();
                     const hasHw = state.homework.some(
                       (h) => h.dueDate === dateStr && h.quarter === selectedQuarter
@@ -647,126 +704,69 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
                     return (
                       <th
                         key={dateStr}
+                        data-date-col={dateStr}
                         ref={isToday ? todayColRef : undefined}
-                        className={`w-[52px] min-w-[52px] max-w-[52px] border-r border-slate-800/80 px-1 py-2 text-center font-normal ${
+                        className={`w-[52px] min-w-[52px] max-w-[52px] border-r border-slate-800/80 p-0 text-center font-normal align-middle ${
                           isToday ? 'bg-indigo-500/12' : ''
                         }`}
                       >
-                        <div
-                          className={`font-mono tabular-nums text-[11px] font-semibold ${
-                            isToday ? 'text-indigo-300' : 'text-slate-200'
-                          }`}
-                        >
-                          {formatShortDate(dateStr)}
-                        </div>
-                        <div className="mt-1 flex items-center justify-center gap-1 text-slate-500">
-                          <BookOpen className="h-2.5 w-2.5" />
-                          <Home
-                            className={`h-2.5 w-2.5 ${hasHw ? 'text-indigo-400' : 'opacity-40'}`}
-                          />
-                        </div>
-                        {topWorkType && (
-                          <div className="mt-0.5 text-[10px] text-slate-400 truncate">
-                            {topWorkType}
+                        <div className="h-[46px] px-1 flex flex-col items-center justify-center">
+                          <div
+                            className={`font-mono tabular-nums text-[11px] font-semibold leading-none ${
+                              isToday ? 'text-indigo-300' : 'text-slate-200'
+                            }`}
+                          >
+                            {formatShortDate(dateStr)}
                           </div>
-                        )}
+                          <div className="mt-1 flex items-center justify-center gap-1 text-slate-500">
+                            <BookOpen className="h-2.5 w-2.5" />
+                            <Home
+                              className={`h-2.5 w-2.5 ${hasHw ? 'text-indigo-400' : 'opacity-40'}`}
+                            />
+                          </div>
+                          {topWorkType && (
+                            <div className="mt-0.5 w-full text-[9px] leading-none text-slate-400 truncate">
+                              {topWorkType}
+                            </div>
+                          )}
+                        </div>
                       </th>
                     );
                   })}
+                </tr>
 
-                {/* Quarter Summary Group Header */}
-                <th
-                  colSpan={5}
-                  className="sticky right-0 z-20 border-l border-slate-700 bg-[#131C2E] px-2 py-1.5 text-center"
-                >
-                  <div className="flex items-center justify-center gap-2">
-                    <span className="font-mono text-xs font-bold text-amber-300">
-                      {selectedQuarter}ч
-                    </span>
-                    {editable && (
-                      <button
-                        type="button"
-                        onClick={() => autoFillQuarterFinalGrades(selectedQuarter)}
-                        title="Заполнить оценки за период на основе средневзвешенной"
-                        className="inline-flex items-center gap-1 rounded border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-300 hover:bg-emerald-500/25 transition-colors whitespace-nowrap"
-                      >
-                        <CheckSquare className="h-3 w-3" />
-                        Заполнить по Ср
-                      </button>
-                    )}
-                  </div>
-                </th>
-              </tr>
-
-              {/* Row 2: Subheaders for Weekday & Summary Block */}
-              <tr className="border-b border-slate-800 bg-[#0E1420] text-[11px] font-mono text-slate-400">
-                {!onlySummary &&
-                  dateColumns.map((d) => {
+                {/* Row 2: Weekday Subheaders (24px + 1px border = 25px) -> total 72px */}
+                <tr className="border-b border-slate-800 bg-[#0E1420] text-[11px] font-mono text-slate-400">
+                  {dateColumns.map((d) => {
                     const isToday = d === getTodayIsoDate();
                     return (
                       <th
                         key={`sub-${d}`}
-                        className={`w-[52px] min-w-[52px] max-w-[52px] border-r border-slate-800/80 py-1 text-center font-normal text-[10px] ${
+                        className={`w-[52px] min-w-[52px] max-w-[52px] border-r border-slate-800/80 p-0 text-center font-normal text-[10px] align-middle ${
                           isToday ? 'text-indigo-300 font-semibold bg-indigo-500/10' : 'text-slate-500'
                         }`}
                       >
-                        {isToday ? 'сег.' : getWeekdayShort(d)}
+                        <div className="h-[24px] flex items-center justify-center">
+                          {isToday ? 'сег.' : getWeekdayShort(d)}
+                        </div>
                       </th>
                     );
                   })}
-                <th className="sticky right-[180px] z-20 w-9 border-l border-slate-700 bg-[#131C2E] py-1 text-center font-semibold">
-                  У
-                </th>
-                <th className="sticky right-[144px] z-20 w-9 border-l border-slate-800 bg-[#131C2E] py-1 text-center font-semibold">
-                  Н
-                </th>
-                <th className="sticky right-[108px] z-20 w-9 border-l border-slate-800 bg-[#131C2E] py-1 text-center font-semibold">
-                  Б
-                </th>
-                <th className="sticky right-[54px] z-20 w-[54px] border-l border-slate-800 bg-[#131C2E] py-1 text-center font-semibold text-slate-200">
-                  Ср
-                </th>
-                <th className="sticky right-0 z-20 w-[54px] border-l border-slate-800 bg-[#131C2E] py-1 text-center font-semibold text-emerald-300">
-                  О
-                </th>
-              </tr>
-            </thead>
+                </tr>
+              </thead>
 
-            <tbody className="divide-y divide-slate-800/80 text-xs">
-              {state.subjects.map((subj) => {
-                const subGrades = state.grades.filter(
-                  (g) => g.subjectId === subj.id && g.quarter === selectedQuarter
-                );
-                const subAtt = state.attendance.filter(
-                  (a) => a.subjectId === subj.id && a.quarter === selectedQuarter
-                );
-                const stats = calculateSubjectStats(subGrades, state.settings);
+              <tbody className="divide-y divide-slate-800/80 text-xs">
+                {state.subjects.map((subj) => {
+                  const subGrades = state.grades.filter(
+                    (g) => g.subjectId === subj.id && g.quarter === selectedQuarter
+                  );
+                  const subAtt = state.attendance.filter(
+                    (a) => a.subjectId === subj.id && a.quarter === selectedQuarter
+                  );
 
-                const uCount = subAtt.filter((a) => a.mark === 'У').length;
-                const nCount = subAtt.filter((a) => a.mark === 'Н').length;
-                const bCount = subAtt.filter((a) => a.mark === 'Б').length;
-                const manualFinal = state.finalGrades[`${subj.id}-${selectedQuarter}`];
-
-                return (
-                  <tr key={subj.id} className="group hover:bg-slate-800/20">
-                    {/* Sticky Subject Name */}
-                    <td className="sticky left-0 z-10 border-r border-slate-800 bg-[#111827] group-hover:bg-[#151E2E] px-4 py-2.5 whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={() => setModalSubject(subj)}
-                        className="flex items-center gap-2 text-left hover:text-indigo-300 transition-colors"
-                      >
-                        <span
-                          className="h-2.5 w-2.5 rounded-xs shrink-0"
-                          style={{ backgroundColor: subj.color }}
-                        />
-                        <span className="font-medium text-slate-100">{subj.name}</span>
-                      </button>
-                    </td>
-
-                    {/* Date Cells */}
-                    {!onlySummary &&
-                      dateColumns.map((dateStr) => {
+                  return (
+                    <tr key={subj.id}>
+                      {dateColumns.map((dateStr) => {
                         const cellGrades = subGrades.filter((g) => g.date === dateStr);
                         const cellAtt = subAtt.find((a) => a.date === dateStr);
                         const isSelected =
@@ -803,10 +803,10 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
                                   setEditingCell(null);
                                 }}
                                 placeholder="5"
-                                className="w-full h-9 bg-transparent px-1 text-center font-mono tabular-nums text-sm font-bold text-white focus:outline-none placeholder:text-slate-600"
+                                className="w-full h-[42px] bg-transparent px-1 text-center font-mono tabular-nums text-sm font-bold text-white focus:outline-none placeholder:text-slate-600"
                               />
                             ) : (
-                              <div className="flex flex-wrap items-center justify-center gap-1 min-h-[36px] px-1">
+                              <div className="h-[42px] flex flex-wrap items-center justify-center gap-0.5 px-0.5 overflow-hidden">
                                 {cellGrades.map((g) => (
                                   <span
                                     key={g.id}
@@ -820,7 +820,7 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
                                 ))}
                                 {cellAtt && (
                                   <span
-                                    className={`font-mono text-xs font-semibold ${
+                                    className={`font-mono text-xs font-semibold leading-none ${
                                       cellAtt.mark === 'Н'
                                         ? 'text-slate-400'
                                         : cellAtt.mark === 'Б'
@@ -836,68 +836,141 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
                           </td>
                         );
                       })}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
 
-                    {/* Sticky Summary Cells: У | Н | Б | Ср | О */}
-                    <td className="sticky right-[180px] z-10 w-9 border-l border-slate-700 bg-[#101725] py-2 text-center font-mono tabular-nums text-slate-400">
-                      {uCount}
+        {/* RIGHT PANE: Fixed Summary Columns (У | Н | Б | Ср | О) */}
+        <div className="shrink-0 border-l border-slate-700 bg-[#101725]">
+          <table className="w-[178px] sm:w-[224px] table-fixed border-collapse text-left">
+            <thead>
+              {/* Row 1: Quarter Group Header (46px + 1px border = 47px) */}
+              <tr className="border-b border-slate-800 bg-[#131C2E] text-xs font-medium text-slate-300">
+                <th colSpan={5} className="p-0 text-center align-middle">
+                  <div className="h-[46px] px-1.5 flex items-center justify-center gap-1.5">
+                    <span className="font-mono text-xs font-bold text-amber-300">
+                      {selectedQuarter}ч
+                    </span>
+                    {editable && (
+                      <button
+                        type="button"
+                        onClick={() => autoFillQuarterFinalGrades(selectedQuarter)}
+                        title="Заполнить оценки за период на основе средневзвешенной"
+                        className="inline-flex items-center gap-1 rounded border border-emerald-500/40 bg-emerald-500/15 px-1.5 sm:px-2 py-0.5 text-[11px] font-medium text-emerald-300 hover:bg-emerald-500/25 transition-colors whitespace-nowrap"
+                      >
+                        <CheckSquare className="h-3 w-3" />
+                        По Ср
+                      </button>
+                    )}
+                  </div>
+                </th>
+              </tr>
+
+              {/* Row 2: Summary Subheaders (24px + 1px border = 25px) -> total 72px */}
+              <tr className="border-b border-slate-800 bg-[#131C2E] text-[11px] font-mono text-slate-400">
+                <th className="w-[28px] sm:w-[34px] p-0 text-center font-semibold">
+                  <div className="h-[24px] flex items-center justify-center">У</div>
+                </th>
+                <th className="w-[28px] sm:w-[34px] border-l border-slate-800 p-0 text-center font-semibold">
+                  <div className="h-[24px] flex items-center justify-center">Н</div>
+                </th>
+                <th className="w-[28px] sm:w-[34px] border-l border-slate-800 p-0 text-center font-semibold">
+                  <div className="h-[24px] flex items-center justify-center">Б</div>
+                </th>
+                <th className="w-[46px] sm:w-[58px] border-l border-slate-800 p-0 text-center font-semibold text-slate-200">
+                  <div className="h-[24px] flex items-center justify-center">Ср</div>
+                </th>
+                <th className="w-[48px] sm:w-[64px] border-l border-slate-800 p-0 text-center font-semibold text-emerald-300">
+                  <div className="h-[24px] flex items-center justify-center">О</div>
+                </th>
+              </tr>
+            </thead>
+
+            <tbody className="divide-y divide-slate-800/80 text-xs">
+              {state.subjects.map((subj) => {
+                const subGrades = state.grades.filter(
+                  (g) => g.subjectId === subj.id && g.quarter === selectedQuarter
+                );
+                const subAtt = state.attendance.filter(
+                  (a) => a.subjectId === subj.id && a.quarter === selectedQuarter
+                );
+                const stats = calculateSubjectStats(subGrades, state.settings);
+
+                const uCount = subAtt.filter((a) => a.mark === 'У').length;
+                const nCount = subAtt.filter((a) => a.mark === 'Н').length;
+                const bCount = subAtt.filter((a) => a.mark === 'Б').length;
+                const manualFinal = state.finalGrades[`${subj.id}-${selectedQuarter}`];
+
+                return (
+                  <tr key={subj.id} className="hover:bg-slate-800/20">
+                    <td className="p-0 text-center font-mono tabular-nums text-slate-400">
+                      <div className="h-[42px] flex items-center justify-center">{uCount}</div>
                     </td>
-                    <td className="sticky right-[144px] z-10 w-9 border-l border-slate-800 bg-[#101725] py-2 text-center font-mono tabular-nums text-slate-400">
-                      {nCount}
+                    <td className="border-l border-slate-800 p-0 text-center font-mono tabular-nums text-slate-400">
+                      <div className="h-[42px] flex items-center justify-center">{nCount}</div>
                     </td>
-                    <td className="sticky right-[108px] z-10 w-9 border-l border-slate-800 bg-[#101725] py-2 text-center font-mono tabular-nums text-slate-400">
-                      {bCount}
+                    <td className="border-l border-slate-800 p-0 text-center font-mono tabular-nums text-slate-400">
+                      <div className="h-[42px] flex items-center justify-center">{bCount}</div>
                     </td>
                     <td
                       onClick={() => setModalSubject(subj)}
                       title="Открыть калькулятор «Что если?»"
-                      className={`sticky right-[54px] z-10 w-[54px] border-l border-slate-800 bg-[#101725] py-2 text-center font-mono tabular-nums font-bold cursor-pointer hover:underline ${getGradeTextClass(
+                      className={`border-l border-slate-800 p-0 text-center font-mono tabular-nums font-bold cursor-pointer hover:underline ${getGradeTextClass(
                         stats.average
                       )}`}
                     >
-                      {stats.average !== null ? stats.average.toFixed(2) : '0'}
+                      <div className="h-[42px] flex items-center justify-center">
+                        {stats.average !== null ? stats.average.toFixed(2) : '0'}
+                      </div>
                     </td>
-                    <td className="sticky right-0 z-10 w-[54px] border-l border-slate-800 bg-[#101725] py-1.5 text-center font-mono tabular-nums">
-                      {editable ? (
-                        <select
-                          value={manualFinal ?? ''}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            setFinalGrade(
-                              subj.id,
-                              selectedQuarter,
-                              val ? (Number(val) as GradeValue) : null
-                            );
-                          }}
-                          className={`w-10 rounded border bg-[#0B0F17] py-0.5 text-center text-xs font-bold focus:outline-none ${
-                            manualFinal
-                              ? getGradeSurfaceClass(manualFinal)
-                              : 'border-slate-700 text-slate-500'
-                          }`}
-                        >
-                          <option value="">—</option>
-                          <option value="5">5</option>
-                          <option value="4">4</option>
-                          <option value="3">3</option>
-                          <option value="2">2</option>
-                        </select>
-                      ) : manualFinal ? (
-                        <span
-                          className={`inline-flex h-6 w-6 items-center justify-center rounded border text-xs font-bold ${getGradeSurfaceClass(
-                            manualFinal
-                          )}`}
-                        >
-                          {manualFinal}
-                        </span>
-                      ) : stats.projectedGrade ? (
-                        <span
-                          className="text-xs text-slate-500"
-                          title="Прогноз по средневзвешенной (итог ещё не выставлен)"
-                        >
-                          ({stats.projectedGrade})
-                        </span>
-                      ) : (
-                        <span className="text-slate-600">—</span>
-                      )}
+                    <td className="border-l border-slate-800 p-0 text-center font-mono tabular-nums">
+                      <div className="h-[42px] flex items-center justify-center">
+                        {editable ? (
+                          <select
+                            value={manualFinal ?? ''}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setFinalGrade(
+                                subj.id,
+                                selectedQuarter,
+                                val ? (Number(val) as GradeValue) : null
+                              );
+                            }}
+                            className={`w-9 sm:w-10 rounded border bg-[#0B0F17] py-0.5 text-center text-xs font-bold focus:outline-none ${
+                              manualFinal
+                                ? getGradeSurfaceClass(manualFinal)
+                                : 'border-slate-700 text-slate-500'
+                            }`}
+                          >
+                            <option value="">—</option>
+                            <option value="5">5</option>
+                            <option value="4">4</option>
+                            <option value="3">3</option>
+                            <option value="2">2</option>
+                          </select>
+                        ) : manualFinal ? (
+                          <span
+                            className={`inline-flex h-6 w-6 items-center justify-center rounded border text-xs font-bold ${getGradeSurfaceClass(
+                              manualFinal
+                            )}`}
+                          >
+                            {manualFinal}
+                          </span>
+                        ) : stats.projectedGrade ? (
+                          <span
+                            className="text-xs text-slate-500"
+                            title="Прогноз по средневзвешенной (итог ещё не выставлен)"
+                          >
+                            ({stats.projectedGrade})
+                          </span>
+                        ) : (
+                          <span className="text-slate-600">—</span>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 );

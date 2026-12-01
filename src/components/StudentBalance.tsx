@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Award, Coins, Lock, TrendingUp, Wallet } from 'lucide-react';
 import { useDiary } from '../context/DiaryContext';
 import { GradeValue } from '../types/diary';
-import { formatDateRu, pluralize } from '../utils/gradeMath';
+import { formatDateRu, isSubjectExcludedFromBalance, pluralize } from '../utils/gradeMath';
 import { GradeTile, getGradeSurfaceClass, getGradeTextClass } from './GradeBadge';
 
 type BalanceScope = 'quarter' | 'year';
@@ -22,6 +22,16 @@ export const StudentBalance: React.FC = () => {
 
   const prices = state.settings.gradePrices || { 5: 40, 4: 20, 3: 0, 2: 0 };
 
+  const excludedSubjectIds = useMemo(() => {
+    const set = new Set<string>();
+    for (const subj of state.subjects) {
+      if (isSubjectExcludedFromBalance(subj)) {
+        set.add(subj.id);
+      }
+    }
+    return set;
+  }, [state.subjects]);
+
   const scopedGrades = useMemo(() => {
     const list =
       scope === 'quarter'
@@ -30,25 +40,33 @@ export const StudentBalance: React.FC = () => {
     return [...list].sort((a, b) => b.date.localeCompare(a.date));
   }, [state.grades, scope, selectedQuarter]);
 
+  const paidScopedGrades = useMemo(() => {
+    return scopedGrades.filter((g) => !excludedSubjectIds.has(g.subjectId));
+  }, [scopedGrades, excludedSubjectIds]);
+
   const yearTotal = useMemo(() => {
-    return state.grades.reduce((sum, g) => sum + (prices[g.value] ?? 0), 0);
-  }, [state.grades, prices]);
+    return state.grades.reduce(
+      (sum, g) => sum + (excludedSubjectIds.has(g.subjectId) ? 0 : (prices[g.value] ?? 0)),
+      0
+    );
+  }, [state.grades, prices, excludedSubjectIds]);
 
   const quarterTotal = useMemo(() => {
     return state.grades
-      .filter((g) => g.quarter === selectedQuarter)
+      .filter((g) => g.quarter === selectedQuarter && !excludedSubjectIds.has(g.subjectId))
       .reduce((sum, g) => sum + (prices[g.value] ?? 0), 0);
-  }, [state.grades, selectedQuarter, prices]);
+  }, [state.grades, selectedQuarter, prices, excludedSubjectIds]);
 
   const breakdown = useMemo(() => {
     const values: GradeValue[] = [5, 4, 3, 2];
     return values.map((val) => {
-      const count = scopedGrades.filter((g) => g.value === val).length;
+      const totalCount = scopedGrades.filter((g) => g.value === val).length;
+      const paidCount = paidScopedGrades.filter((g) => g.value === val).length;
       const rate = prices[val] ?? 0;
-      const subtotal = count * rate;
-      return { value: val, count, rate, subtotal };
+      const subtotal = paidCount * rate;
+      return { value: val, totalCount, paidCount, rate, subtotal };
     });
-  }, [scopedGrades, prices]);
+  }, [scopedGrades, paidScopedGrades, prices]);
 
   const scopedTotal = useMemo(() => {
     return breakdown.reduce((sum, row) => sum + row.subtotal, 0);
@@ -57,15 +75,18 @@ export const StudentBalance: React.FC = () => {
   const subjectRows = useMemo(() => {
     return state.subjects.map((subject) => {
       const subGrades = scopedGrades.filter((g) => g.subjectId === subject.id);
+      const excluded = excludedSubjectIds.has(subject.id);
       const counts: Record<GradeValue, number> = { 5: 0, 4: 0, 3: 0, 2: 0 };
       let earned = 0;
       for (const g of subGrades) {
         counts[g.value] = (counts[g.value] || 0) + 1;
-        earned += prices[g.value] ?? 0;
+        if (!excluded) {
+          earned += prices[g.value] ?? 0;
+        }
       }
-      return { subject, counts, totalCount: subGrades.length, earned };
+      return { subject, excluded, counts, totalCount: subGrades.length, earned };
     });
-  }, [state.subjects, scopedGrades, prices]);
+  }, [state.subjects, scopedGrades, prices, excludedSubjectIds]);
 
   const scopeLabel =
     scope === 'quarter' ? state.settings.quarters[selectedQuarter].label : 'весь учебный год';
@@ -79,7 +100,7 @@ export const StudentBalance: React.FC = () => {
             Баланс за оценки · {scopeLabel}
           </h2>
           <p className="mt-1 text-xs text-slate-400">
-            Автоматический подсчёт заработка по всем выставленным оценкам
+            Автоматический подсчёт заработка (без начисления за музыку, ИЗО и физкультуру)
           </p>
         </div>
 
@@ -150,16 +171,16 @@ export const StudentBalance: React.FC = () => {
 
         <div className="rounded-xl border border-slate-800 bg-[#111827] p-5">
           <div className="flex items-center justify-between text-xs text-slate-400">
-            <span>Оценок за период</span>
+            <span>Оплачиваемых оценок</span>
             <Award className="h-4 w-4 text-indigo-400" />
           </div>
           <div className="mt-2 font-mono tabular-nums text-3xl font-bold text-slate-100">
-            {scopedGrades.length}
+            {paidScopedGrades.length}
           </div>
           <div className="mt-1.5 text-xs text-slate-500">
-            {scopedGrades.length > 0
-              ? `В среднем ${formatRubles(Math.round(scopedTotal / scopedGrades.length))} за оценку`
-              : 'Оценок пока нет'}
+            {paidScopedGrades.length > 0
+              ? `В среднем ${formatRubles(Math.round(scopedTotal / paidScopedGrades.length))} за оценку`
+              : 'Оплачиваемых оценок пока нет'}
           </div>
         </div>
 
@@ -188,48 +209,52 @@ export const StudentBalance: React.FC = () => {
 
       {/* Grade Breakdown Cards (5 / 4 / 3 / 2) */}
       <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        {breakdown.map((item) => (
-          <div
-            key={item.value}
-            className="rounded-xl border border-slate-800 bg-[#111827] p-4 flex flex-col justify-between gap-3"
-          >
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <span
-                  className={`inline-flex h-8 w-8 items-center justify-center rounded-md border font-mono text-base font-bold ${getGradeSurfaceClass(
-                    item.value
-                  )}`}
-                >
-                  {item.value}
-                </span>
-                <div>
-                  <div className="text-sm font-semibold text-slate-100">
-                    {item.count}{' '}
-                    {pluralize(item.count, 'оценка', 'оценки', 'оценок')}
-                  </div>
-                  <div className="text-[11px] text-slate-500 font-mono tabular-nums">
-                    по {formatRubles(item.rate)}
+        {breakdown.map((item) => {
+          const excludedCount = item.totalCount - item.paidCount;
+          return (
+            <div
+              key={item.value}
+              className="rounded-xl border border-slate-800 bg-[#111827] p-4 flex flex-col justify-between gap-3"
+            >
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <span
+                    className={`inline-flex h-8 w-8 items-center justify-center rounded-md border font-mono text-base font-bold ${getGradeSurfaceClass(
+                      item.value
+                    )}`}
+                  >
+                    {item.value}
+                  </span>
+                  <div>
+                    <div className="text-sm font-semibold text-slate-100">
+                      {item.paidCount}{' '}
+                      {pluralize(item.paidCount, 'оценка', 'оценки', 'оценок')}
+                    </div>
+                    <div className="text-[11px] text-slate-500 font-mono tabular-nums">
+                      по {formatRubles(item.rate)}
+                      {excludedCount > 0 ? ` · +${excludedCount} без опл.` : ''}
+                    </div>
                   </div>
                 </div>
               </div>
-            </div>
 
-            <div className="pt-2 border-t border-slate-800/80 flex items-baseline justify-between">
-              <span className="text-xs text-slate-400">Итого:</span>
-              <span
-                className={`font-mono tabular-nums text-lg font-bold ${
-                  item.subtotal > 0
-                    ? 'text-emerald-400'
-                    : item.subtotal < 0
-                      ? 'text-rose-400'
-                      : 'text-slate-400'
-                }`}
-              >
-                {formatRubles(item.subtotal, true)}
-              </span>
+              <div className="pt-2 border-t border-slate-800/80 flex items-baseline justify-between">
+                <span className="text-xs text-slate-400">Итого:</span>
+                <span
+                  className={`font-mono tabular-nums text-lg font-bold ${
+                    item.subtotal > 0
+                      ? 'text-emerald-400'
+                      : item.subtotal < 0
+                        ? 'text-rose-400'
+                        : 'text-slate-400'
+                  }`}
+                >
+                  {formatRubles(item.subtotal, true)}
+                </span>
+              </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </section>
 
       {/* Subject Breakdown & Recent Ledger */}
@@ -259,7 +284,7 @@ export const StudentBalance: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/80 text-xs">
-                  {subjectRows.map(({ subject, counts, earned }) => (
+                  {subjectRows.map(({ subject, excluded, counts, earned }) => (
                     <tr key={subject.id} className="hover:bg-slate-800/20">
                       <td className="py-3 pl-5 pr-3 whitespace-nowrap">
                         <div className="flex items-center gap-2.5">
@@ -280,14 +305,16 @@ export const StudentBalance: React.FC = () => {
                       ))}
                       <td
                         className={`py-3 pl-3 pr-5 text-right font-mono tabular-nums font-bold whitespace-nowrap ${
-                          earned > 0
-                            ? 'text-emerald-400'
-                            : earned < 0
-                              ? 'text-rose-400'
-                              : 'text-slate-500'
+                          excluded
+                            ? 'text-slate-500 font-normal'
+                            : earned > 0
+                              ? 'text-emerald-400'
+                              : earned < 0
+                                ? 'text-rose-400'
+                                : 'text-slate-500'
                         }`}
                       >
-                        {formatRubles(earned, true)}
+                        {excluded ? 'без опл.' : formatRubles(earned, true)}
                       </td>
                     </tr>
                   ))}
@@ -313,7 +340,8 @@ export const StudentBalance: React.FC = () => {
             <div className="divide-y divide-slate-800/80 max-h-[420px] overflow-y-auto">
               {scopedGrades.slice(0, 40).map((g) => {
                 const subj = state.subjects.find((s) => s.id === g.subjectId);
-                const amount = prices[g.value] ?? 0;
+                const excluded = excludedSubjectIds.has(g.subjectId);
+                const amount = excluded ? 0 : (prices[g.value] ?? 0);
                 return (
                   <div
                     key={g.id}
@@ -333,14 +361,16 @@ export const StudentBalance: React.FC = () => {
                     </div>
                     <span
                       className={`font-mono tabular-nums text-xs font-bold shrink-0 ${
-                        amount > 0
-                          ? 'text-emerald-400'
-                          : amount < 0
-                            ? 'text-rose-400'
-                            : 'text-slate-500'
+                        excluded
+                          ? 'text-slate-500 font-normal'
+                          : amount > 0
+                            ? 'text-emerald-400'
+                            : amount < 0
+                              ? 'text-rose-400'
+                              : 'text-slate-500'
                       }`}
                     >
-                      {formatRubles(amount, true)}
+                      {excluded ? 'без опл.' : formatRubles(amount, true)}
                     </span>
                   </div>
                 );

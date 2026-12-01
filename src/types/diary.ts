@@ -69,6 +69,7 @@ export interface Subject {
   defaultRoom: string;
   color: string;
   targetGrade: 4 | 5;
+  excludeFromBalance?: boolean;
 }
 
 export interface ScheduleSlot {

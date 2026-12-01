@@ -57,7 +57,8 @@ db.exec(`
     teacher TEXT NOT NULL,
     default_room TEXT NOT NULL,
     color TEXT NOT NULL,
-    target_grade INTEGER NOT NULL
+    target_grade INTEGER NOT NULL,
+    exclude_from_balance INTEGER
   );
 
   CREATE TABLE IF NOT EXISTS schedule_slots (
@@ -116,6 +117,13 @@ const settingsCols = db
   .all() as Array<{ name: string }>;
 if (!settingsCols.some((c) => c.name === 'grade_prices_json')) {
   db.exec('ALTER TABLE settings ADD COLUMN grade_prices_json TEXT');
+}
+
+const subjectCols = db
+  .prepare('PRAGMA table_info(subjects)')
+  .all() as Array<{ name: string }>;
+if (!subjectCols.some((c) => c.name === 'exclude_from_balance')) {
+  db.exec('ALTER TABLE subjects ADD COLUMN exclude_from_balance INTEGER');
 }
 
 const DEFAULT_PRICE_PASS_SALT = 'a245597f382739897feb79a2b46db6cd';
@@ -206,7 +214,7 @@ const INITIAL_SEED_STATE: DiaryState = {
     gradePrices: { ...DEFAULT_GRADE_PRICES },
     quarters: {
       1: { label: '1 четверть', startDate: '2026-09-01', endDate: '2026-10-25' },
-      2: { label: '2 четверть', startDate: '2026-11-05', endDate: '2026-12-28' },
+      2: { label: '2 четверть', startDate: '2026-11-05', endDate: '2026-12-30' },
       3: { label: '3 четверть', startDate: '2027-01-11', endDate: '2027-03-21' },
       4: { label: '4 четверть', startDate: '2027-04-01', endDate: '2027-05-25' },
     },
@@ -389,6 +397,9 @@ function validateDiaryState(input: unknown): DiaryState | null {
       defaultRoom: isSafeString(obj.defaultRoom, 30) ? obj.defaultRoom : '',
       color: isSafeString(obj.color, 24) ? obj.color : '#6366F1',
       targetGrade: obj.targetGrade === 4 ? 4 : 5,
+      ...(typeof obj.excludeFromBalance === 'boolean'
+        ? { excludeFromBalance: obj.excludeFromBalance }
+        : {}),
     });
   }
 
@@ -554,8 +565,8 @@ const writeFullState = db.transaction((diary: DiaryState) => {
 
   db.prepare('DELETE FROM subjects').run();
   const insertSubject = db.prepare(
-    `INSERT INTO subjects (id, sort_order, name, teacher, default_room, color, target_grade)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO subjects (id, sort_order, name, teacher, default_room, color, target_grade, exclude_from_balance)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
   );
   diary.subjects.forEach((subj, idx) => {
     insertSubject.run(
@@ -565,7 +576,8 @@ const writeFullState = db.transaction((diary: DiaryState) => {
       subj.teacher,
       subj.defaultRoom,
       subj.color,
-      subj.targetGrade
+      subj.targetGrade,
+      subj.excludeFromBalance === true ? 1 : subj.excludeFromBalance === false ? 0 : null
     );
   });
 
@@ -710,6 +722,9 @@ function readFullState(): DiaryState {
       defaultRoom: String(r.default_room),
       color: String(r.color),
       targetGrade: Number(r.target_grade) === 4 ? 4 : 5,
+      ...(r.exclude_from_balance !== null && r.exclude_from_balance !== undefined
+        ? { excludeFromBalance: Number(r.exclude_from_balance) === 1 }
+        : {}),
     })),
     schedule: scheduleRows.map((r) => ({
       id: String(r.id),
@@ -773,6 +788,32 @@ if (schemaVersion < 2) {
       }
     }
     db.pragma('user_version = 2');
+  })();
+}
+
+// One-time migration v3: extend default Q2 endDate from 2026-12-28 to 2026-12-30
+if (Number(db.pragma('user_version', { simple: true }) || 0) < 3) {
+  db.transaction(() => {
+    const row = db
+      .prepare('SELECT quarters_json FROM settings WHERE id = 1')
+      .get() as { quarters_json?: string } | undefined;
+    if (row?.quarters_json) {
+      try {
+        const quarters = JSON.parse(row.quarters_json) as Record<
+          string,
+          { label?: string; startDate?: string; endDate?: string }
+        >;
+        if (quarters['2'] && quarters['2'].endDate === '2026-12-28') {
+          quarters['2'].endDate = '2026-12-30';
+          db.prepare('UPDATE settings SET quarters_json = ? WHERE id = 1').run(
+            JSON.stringify(quarters)
+          );
+        }
+      } catch {
+        // ignore invalid json
+      }
+    }
+    db.pragma('user_version = 3');
   })();
 }
 

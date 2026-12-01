@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Coins, Download, Lock, Plus, RotateCcw, Save, Trash2, Unlock, Upload } from 'lucide-react';
 import { useDiary } from '../context/DiaryContext';
 import { GradePrices, GradeValue, Quarter } from '../types/diary';
+import { isSubjectExcludedFromBalance } from '../utils/gradeMath';
 
 const COLOR_SWATCHES = [
   '#6366F1',
@@ -180,59 +181,83 @@ export const AdminSettings: React.FC = () => {
             </div>
           ) : (
             <div className="divide-y divide-slate-800/80">
-              {state.subjects.map((subj) => (
-                <div
-                  key={subj.id}
-                  className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 px-5 py-3 hover:bg-slate-800/20"
-                >
-                  <div className="flex items-center gap-3 min-w-0 flex-1">
-                    <span
-                      className="h-3 w-3 rounded-xs shrink-0"
-                      style={{ backgroundColor: subj.color }}
-                    />
-                    <div className="min-w-0 flex-1">
-                      <input
-                        type="text"
-                        value={subj.name}
-                        onChange={(e) =>
-                          updateSubject(subj.id, { name: e.target.value })
-                        }
-                        className="w-full bg-transparent text-sm font-medium text-slate-100 focus:outline-none focus:underline"
+              {state.subjects.map((subj) => {
+                const excludedFromBalance = isSubjectExcludedFromBalance(subj);
+                return (
+                  <div
+                    key={subj.id}
+                    className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 px-5 py-3 hover:bg-slate-800/20"
+                  >
+                    <div className="flex items-center gap-3 min-w-0 flex-1">
+                      <span
+                        className="h-3 w-3 rounded-xs shrink-0"
+                        style={{ backgroundColor: subj.color }}
                       />
-                      <div className="text-xs text-slate-500">
-                        {subj.teacher || 'Учитель не указан'} · Каб.{' '}
-                        {subj.defaultRoom || '—'}
+                      <div className="min-w-0 flex-1">
+                        <input
+                          type="text"
+                          value={subj.name}
+                          onChange={(e) =>
+                            updateSubject(subj.id, { name: e.target.value })
+                          }
+                          className="w-full bg-transparent text-sm font-medium text-slate-100 focus:outline-none focus:underline"
+                        />
+                        <div className="text-xs text-slate-500">
+                          {subj.teacher || 'Учитель не указан'} · Каб.{' '}
+                          {subj.defaultRoom || '—'}
+                        </div>
                       </div>
                     </div>
-                  </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
-                    <label className="flex items-center gap-1.5 text-xs text-slate-400">
-                      Цель:
-                      <select
-                        value={subj.targetGrade}
-                        onChange={(e) =>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() =>
                           updateSubject(subj.id, {
-                            targetGrade: Number(e.target.value) as 4 | 5,
+                            excludeFromBalance: !excludedFromBalance,
                           })
                         }
-                        className="rounded border border-slate-800 bg-[#0B0F17] px-2 py-1 font-mono text-xs text-slate-200"
+                        title={
+                          excludedFromBalance
+                            ? 'Деньги за оценки не начисляются (нажмите, чтобы включить)'
+                            : 'Деньги за оценки начисляются (нажмите, чтобы отключить)'
+                        }
+                        className={`rounded border px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                          excludedFromBalance
+                            ? 'border-slate-700 bg-[#0B0F17] text-slate-400 hover:text-slate-200'
+                            : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
+                        }`}
                       >
-                        <option value={5}>5</option>
-                        <option value={4}>4</option>
-                      </select>
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => deleteSubject(subj.id)}
-                      className="rounded p-1.5 text-slate-500 hover:bg-rose-500/15 hover:text-rose-400 transition-colors"
-                      title="Удалить предмет"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
+                        {excludedFromBalance ? 'Без опл.' : 'Оплата ₽'}
+                      </button>
+
+                      <label className="flex items-center gap-1.5 text-xs text-slate-400">
+                        Цель:
+                        <select
+                          value={subj.targetGrade}
+                          onChange={(e) =>
+                            updateSubject(subj.id, {
+                              targetGrade: Number(e.target.value) as 4 | 5,
+                            })
+                          }
+                          className="rounded border border-slate-800 bg-[#0B0F17] px-2 py-1 font-mono text-xs text-slate-200"
+                        >
+                          <option value={5}>5</option>
+                          <option value={4}>4</option>
+                        </select>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => deleteSubject(subj.id)}
+                        className="rounded p-1.5 text-slate-500 hover:bg-rose-500/15 hover:text-rose-400 transition-colors"
+                        title="Удалить предмет"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </section>
@@ -479,6 +504,60 @@ export const AdminSettings: React.FC = () => {
                   }}
                   className="w-full rounded-lg border border-slate-800 bg-[#0B0F17] px-3 py-2 font-mono text-xs text-slate-100"
                 />
+              </div>
+            </div>
+
+            <div className="pt-2 border-t border-slate-800 space-y-2">
+              <div className="text-xs text-slate-400">
+                Границы четвертей (учебные дни в журнале)
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {([1, 2, 3, 4] as Quarter[]).map((q) => {
+                  const cfg = state.settings.quarters[q];
+                  return (
+                    <div
+                      key={q}
+                      className="rounded-lg border border-slate-800 bg-[#0B0F17] px-2.5 py-2 space-y-1.5"
+                    >
+                      <div className="text-[11px] font-medium text-slate-300">
+                        {cfg.label}
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="date"
+                          value={cfg.startDate}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            if (!val) return;
+                            updateSettings({
+                              quarters: {
+                                ...state.settings.quarters,
+                                [q]: { ...cfg, startDate: val },
+                              },
+                            });
+                          }}
+                          className="min-w-0 flex-1 rounded border border-slate-700 bg-[#111827] px-1.5 py-1 font-mono text-[11px] text-slate-100"
+                        />
+                        <span className="text-slate-600 text-xs">—</span>
+                        <input
+                          type="date"
+                          value={cfg.endDate}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            if (!val) return;
+                            updateSettings({
+                              quarters: {
+                                ...state.settings.quarters,
+                                [q]: { ...cfg, endDate: val },
+                              },
+                            });
+                          }}
+                          className="min-w-0 flex-1 rounded border border-slate-700 bg-[#111827] px-1.5 py-1 font-mono text-[11px] text-slate-100"
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           </div>
