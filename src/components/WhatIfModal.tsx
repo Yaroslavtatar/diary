@@ -37,7 +37,7 @@ export const WhatIfModal: React.FC<WhatIfModalProps> = ({ subject, quarter, onCl
     state.settings.workTypes[0];
 
   const addHypothetical = (value: GradeValue) => {
-    const wt = selectedWorkType || { id: 'custom', label: 'Работа', weight: 1 };
+    const wt = selectedWorkType || { id: 'custom', label: 'Работа', weight: 2 };
     setHypotheticals((prev) => [
       ...prev,
       {
@@ -157,12 +157,9 @@ export const WhatIfModal: React.FC<WhatIfModalProps> = ({ subject, quarter, onCl
             </div>
 
             <div className="rounded-lg border border-slate-800 bg-[#0B0F17] p-4">
-              <div className="text-xs text-slate-400">Оценок и сумма весов</div>
+              <div className="text-xs text-slate-400">Всего оценок</div>
               <div className="mt-1.5 flex items-baseline gap-2 font-mono tabular-nums">
                 <span className="text-2xl font-bold text-slate-100">{simStats.count}</span>
-                <span className="text-xs text-slate-400">
-                  вес Σ {simStats.totalWeight.toFixed(1)}
-                </span>
               </div>
             </div>
           </div>
@@ -203,7 +200,7 @@ export const WhatIfModal: React.FC<WhatIfModalProps> = ({ subject, quarter, onCl
                       : 'bg-slate-800/80 text-slate-300 hover:bg-slate-800'
                   }`}
                 >
-                  {wt.shortLabel} <span className="font-mono opacity-80">×{wt.weight}</span>
+                  {wt.shortLabel}
                 </button>
               ))}
             </div>
@@ -279,10 +276,7 @@ export const WhatIfModal: React.FC<WhatIfModalProps> = ({ subject, quarter, onCl
                       key={opt.workTypeId}
                       className="flex items-center justify-between rounded-md border border-slate-800/80 bg-[#111827] px-3 py-2 text-xs"
                     >
-                      <span className="text-slate-300">
-                        {opt.workTypeLabel}{' '}
-                        <span className="font-mono text-slate-500">×{opt.weight}</span>
-                      </span>
+                      <span className="text-slate-300">{opt.workTypeLabel}</span>
                       <span className="font-mono tabular-nums font-semibold text-emerald-400">
                         {opt.neededFives}× «5» → {opt.resultingAverage.toFixed(2)}
                       </span>
@@ -330,7 +324,7 @@ export const WhatIfModal: React.FC<WhatIfModalProps> = ({ subject, quarter, onCl
                             {g.comment ? ` — ${g.comment}` : ''}
                           </div>
                           <div className="text-slate-500 font-mono tabular-nums">
-                            {formatDateRu(g.date)} · вес ×{g.weight}
+                            {formatDateRu(g.date)}
                           </div>
                         </div>
                       </div>

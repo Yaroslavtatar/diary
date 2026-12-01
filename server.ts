@@ -121,10 +121,10 @@ const INITIAL_SEED_STATE: DiaryState = {
       4: { label: '4 четверть', startDate: '2027-04-01', endDate: '2027-05-25' },
     },
     workTypes: [
-      { id: 'control', label: 'Контрольная работа', shortLabel: 'Контр.', weight: 3.0 },
-      { id: 'test', label: 'Самостоятельная / Тест', shortLabel: 'Тест', weight: 2.0 },
-      { id: 'answer', label: 'Ответ на уроке', shortLabel: 'Ответ', weight: 1.5 },
-      { id: 'homework', label: 'Домашняя работа', shortLabel: 'ДЗ', weight: 1.0 },
+      { id: 'control', label: 'Контрольная работа', shortLabel: 'Контр.', weight: 2 },
+      { id: 'test', label: 'Самостоятельная / Тест', shortLabel: 'Тест', weight: 2 },
+      { id: 'answer', label: 'Ответ на уроке', shortLabel: 'Ответ', weight: 2 },
+      { id: 'homework', label: 'Домашняя работа', shortLabel: 'ДЗ', weight: 2 },
     ],
     bells: [
       { lessonNumber: 1, startTime: '08:30', endTime: '09:15' },
@@ -176,39 +176,39 @@ const INITIAL_SEED_STATE: DiaryState = {
     { id: 's-6-3', dayOfWeek: 6, lessonNumber: 3, startTime: '11:35', endTime: '12:20', subjectId: 'phys', room: '408' },
   ],
   grades: [
-    { id: 'g-q1-1', subjectId: 'alg', value: 5, workTypeId: 'control', weight: 3, quarter: 1, date: '2026-10-18', comment: 'Тригонометрия' },
+    { id: 'g-q1-1', subjectId: 'alg', value: 5, workTypeId: 'control', weight: 2, quarter: 1, date: '2026-10-18', comment: 'Тригонометрия' },
     { id: 'g-q1-2', subjectId: 'alg', value: 4, workTypeId: 'test', weight: 2, quarter: 1, date: '2026-10-02' },
-    { id: 'g-q1-3', subjectId: 'alg', value: 5, workTypeId: 'homework', weight: 1, quarter: 1, date: '2026-09-20' },
-    { id: 'g-q1-4', subjectId: 'geom', value: 4, workTypeId: 'control', weight: 3, quarter: 1, date: '2026-10-15' },
-    { id: 'g-q1-5', subjectId: 'geom', value: 5, workTypeId: 'answer', weight: 1.5, quarter: 1, date: '2026-09-25' },
-    { id: 'g-q1-6', subjectId: 'rus', value: 5, workTypeId: 'control', weight: 3, quarter: 1, date: '2026-10-20', comment: 'Диктант' },
-    { id: 'g-q1-7', subjectId: 'rus', value: 4, workTypeId: 'homework', weight: 1, quarter: 1, date: '2026-09-18' },
-    { id: 'g-q1-8', subjectId: 'lit', value: 5, workTypeId: 'answer', weight: 1.5, quarter: 1, date: '2026-10-10' },
-    { id: 'g-q1-9', subjectId: 'phys', value: 4, workTypeId: 'control', weight: 3, quarter: 1, date: '2026-10-17' },
+    { id: 'g-q1-3', subjectId: 'alg', value: 5, workTypeId: 'homework', weight: 2, quarter: 1, date: '2026-09-20' },
+    { id: 'g-q1-4', subjectId: 'geom', value: 4, workTypeId: 'control', weight: 2, quarter: 1, date: '2026-10-15' },
+    { id: 'g-q1-5', subjectId: 'geom', value: 5, workTypeId: 'answer', weight: 2, quarter: 1, date: '2026-09-25' },
+    { id: 'g-q1-6', subjectId: 'rus', value: 5, workTypeId: 'control', weight: 2, quarter: 1, date: '2026-10-20', comment: 'Диктант' },
+    { id: 'g-q1-7', subjectId: 'rus', value: 4, workTypeId: 'homework', weight: 2, quarter: 1, date: '2026-09-18' },
+    { id: 'g-q1-8', subjectId: 'lit', value: 5, workTypeId: 'answer', weight: 2, quarter: 1, date: '2026-10-10' },
+    { id: 'g-q1-9', subjectId: 'phys', value: 4, workTypeId: 'control', weight: 2, quarter: 1, date: '2026-10-17' },
     { id: 'g-q1-10', subjectId: 'phys', value: 4, workTypeId: 'test', weight: 2, quarter: 1, date: '2026-09-29' },
-    { id: 'g-q1-11', subjectId: 'inf', value: 5, workTypeId: 'control', weight: 3, quarter: 1, date: '2026-10-21' },
+    { id: 'g-q1-11', subjectId: 'inf', value: 5, workTypeId: 'control', weight: 2, quarter: 1, date: '2026-10-21' },
     { id: 'g-q1-12', subjectId: 'hist', value: 4, workTypeId: 'test', weight: 2, quarter: 1, date: '2026-10-12' },
-    { id: 'g-q1-13', subjectId: 'eng', value: 5, workTypeId: 'control', weight: 3, quarter: 1, date: '2026-10-19' },
-    { id: 'g-q2-1', subjectId: 'alg', value: 4, workTypeId: 'control', weight: 3, quarter: 2, date: '2026-11-12', comment: 'Логарифмы' },
+    { id: 'g-q1-13', subjectId: 'eng', value: 5, workTypeId: 'control', weight: 2, quarter: 1, date: '2026-10-19' },
+    { id: 'g-q2-1', subjectId: 'alg', value: 4, workTypeId: 'control', weight: 2, quarter: 2, date: '2026-11-12', comment: 'Логарифмы' },
     { id: 'g-q2-2', subjectId: 'alg', value: 5, workTypeId: 'test', weight: 2, quarter: 2, date: '2026-11-21' },
-    { id: 'g-q2-3', subjectId: 'alg', value: 5, workTypeId: 'homework', weight: 1, quarter: 2, date: '2026-11-28' },
-    { id: 'g-q2-4', subjectId: 'geom', value: 5, workTypeId: 'answer', weight: 1.5, quarter: 2, date: '2026-11-10' },
+    { id: 'g-q2-3', subjectId: 'alg', value: 5, workTypeId: 'homework', weight: 2, quarter: 2, date: '2026-11-28' },
+    { id: 'g-q2-4', subjectId: 'geom', value: 5, workTypeId: 'answer', weight: 2, quarter: 2, date: '2026-11-10' },
     { id: 'g-q2-5', subjectId: 'geom', value: 4, workTypeId: 'test', weight: 2, quarter: 2, date: '2026-11-24', comment: 'Векторы в пространстве' },
     { id: 'g-q2-6', subjectId: 'rus', value: 5, workTypeId: 'test', weight: 2, quarter: 2, date: '2026-11-14' },
-    { id: 'g-q2-7', subjectId: 'rus', value: 5, workTypeId: 'answer', weight: 1.5, quarter: 2, date: '2026-11-25' },
-    { id: 'g-q2-8', subjectId: 'rus', value: 4, workTypeId: 'homework', weight: 1, quarter: 2, date: '2026-11-30' },
-    { id: 'g-q2-9', subjectId: 'lit', value: 5, workTypeId: 'control', weight: 3, quarter: 2, date: '2026-11-19', comment: 'Сочинение' },
-    { id: 'g-q2-10', subjectId: 'lit', value: 5, workTypeId: 'homework', weight: 1, quarter: 2, date: '2026-11-26' },
+    { id: 'g-q2-7', subjectId: 'rus', value: 5, workTypeId: 'answer', weight: 2, quarter: 2, date: '2026-11-25' },
+    { id: 'g-q2-8', subjectId: 'rus', value: 4, workTypeId: 'homework', weight: 2, quarter: 2, date: '2026-11-30' },
+    { id: 'g-q2-9', subjectId: 'lit', value: 5, workTypeId: 'control', weight: 2, quarter: 2, date: '2026-11-19', comment: 'Сочинение' },
+    { id: 'g-q2-10', subjectId: 'lit', value: 5, workTypeId: 'homework', weight: 2, quarter: 2, date: '2026-11-26' },
     { id: 'g-q2-11', subjectId: 'phys', value: 3, workTypeId: 'test', weight: 2, quarter: 2, date: '2026-11-15', comment: 'Электростатика' },
-    { id: 'g-q2-12', subjectId: 'phys', value: 4, workTypeId: 'answer', weight: 1.5, quarter: 2, date: '2026-11-23' },
-    { id: 'g-q2-13', subjectId: 'phys', value: 4, workTypeId: 'homework', weight: 1, quarter: 2, date: '2026-11-29' },
-    { id: 'g-q2-14', subjectId: 'inf', value: 5, workTypeId: 'control', weight: 3, quarter: 2, date: '2026-11-18', comment: 'Алгоритмы и графы' },
-    { id: 'g-q2-15', subjectId: 'inf', value: 5, workTypeId: 'homework', weight: 1, quarter: 2, date: '2026-11-27' },
-    { id: 'g-q2-16', subjectId: 'hist', value: 4, workTypeId: 'answer', weight: 1.5, quarter: 2, date: '2026-11-16' },
-    { id: 'g-q2-17', subjectId: 'hist', value: 3, workTypeId: 'homework', weight: 1, quarter: 2, date: '2026-11-27' },
+    { id: 'g-q2-12', subjectId: 'phys', value: 4, workTypeId: 'answer', weight: 2, quarter: 2, date: '2026-11-23' },
+    { id: 'g-q2-13', subjectId: 'phys', value: 4, workTypeId: 'homework', weight: 2, quarter: 2, date: '2026-11-29' },
+    { id: 'g-q2-14', subjectId: 'inf', value: 5, workTypeId: 'control', weight: 2, quarter: 2, date: '2026-11-18', comment: 'Алгоритмы и графы' },
+    { id: 'g-q2-15', subjectId: 'inf', value: 5, workTypeId: 'homework', weight: 2, quarter: 2, date: '2026-11-27' },
+    { id: 'g-q2-16', subjectId: 'hist', value: 4, workTypeId: 'answer', weight: 2, quarter: 2, date: '2026-11-16' },
+    { id: 'g-q2-17', subjectId: 'hist', value: 3, workTypeId: 'homework', weight: 2, quarter: 2, date: '2026-11-27' },
     { id: 'g-q2-18', subjectId: 'eng', value: 5, workTypeId: 'test', weight: 2, quarter: 2, date: '2026-11-13' },
-    { id: 'g-q2-19', subjectId: 'eng', value: 4, workTypeId: 'answer', weight: 1.5, quarter: 2, date: '2026-11-22' },
-    { id: 'g-q2-20', subjectId: 'eng', value: 5, workTypeId: 'homework', weight: 1, quarter: 2, date: '2026-11-30' },
+    { id: 'g-q2-19', subjectId: 'eng', value: 4, workTypeId: 'answer', weight: 2, quarter: 2, date: '2026-11-22' },
+    { id: 'g-q2-20', subjectId: 'eng', value: 5, workTypeId: 'homework', weight: 2, quarter: 2, date: '2026-11-30' },
   ],
   homework: [
     { id: 'hw-1', subjectId: 'geom', text: '№ 364, 368 (а, б) — повторить теорему о трёх перпендикулярах', dueDate: '2026-12-01', quarter: 2, done: true },
@@ -659,6 +659,29 @@ function readFullState(): DiaryState {
 
 // Seed initial SQLite database if empty
 readFullState();
+
+// One-time migration: set all grade & work-type weights to 2 for existing databases
+const schemaVersion = Number(db.pragma('user_version', { simple: true }) || 0);
+if (schemaVersion < 2) {
+  db.transaction(() => {
+    db.prepare('UPDATE grades SET weight = 2').run();
+    const row = db
+      .prepare('SELECT work_types_json FROM settings WHERE id = 1')
+      .get() as { work_types_json?: string } | undefined;
+    if (row?.work_types_json) {
+      try {
+        const workTypes = JSON.parse(row.work_types_json) as Array<Record<string, unknown>>;
+        const updated = workTypes.map((wt) => ({ ...wt, weight: 2 }));
+        db.prepare('UPDATE settings SET work_types_json = ? WHERE id = 1').run(
+          JSON.stringify(updated)
+        );
+      } catch {
+        // ignore invalid json
+      }
+    }
+    db.pragma('user_version = 2');
+  })();
+}
 
 async function startServer() {
   const app = express();

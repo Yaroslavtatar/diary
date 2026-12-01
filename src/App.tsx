@@ -34,7 +34,7 @@ const STUDENT_NAV: { id: ActiveTab; label: string; icon: React.ComponentType<{ c
 const ADMIN_NAV: { id: ActiveTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'admin-grades', label: 'Оценки и ДЗ', icon: PenSquare },
   { id: 'admin-schedule', label: 'Конструктор уроков', icon: BookOpenCheck },
-  { id: 'admin-settings', label: 'Предметы и веса', icon: Sliders },
+  { id: 'admin-settings', label: 'Предметы и настройки', icon: Sliders },
 ];
 
 const DiaryShell: React.FC = () => {

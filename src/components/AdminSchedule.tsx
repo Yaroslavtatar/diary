@@ -89,7 +89,7 @@ export const AdminSchedule: React.FC = () => {
       <div className="rounded-xl border border-slate-800 bg-[#111827] p-8 text-center max-w-lg mx-auto mt-6">
         <h2 className="text-lg font-semibold text-slate-100">Нет предметов</h2>
         <p className="mt-2 text-sm text-slate-400">
-          Сначала добавь предметы во вкладке «Предметы, веса и четверти».
+          Сначала добавь предметы во вкладке «Предметы и настройки».
         </p>
         <button
           type="button"

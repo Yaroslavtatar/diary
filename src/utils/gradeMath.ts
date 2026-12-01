@@ -124,7 +124,7 @@ export function calculateSubjectStats(
   let simpleSum = 0;
 
   for (const item of allEntries) {
-    const w = item.weight > 0 ? item.weight : 1;
+    const w = item.weight > 0 ? item.weight : 2;
     weightedSum += item.value * w;
     totalWeight += w;
     simpleSum += item.value;
@@ -184,32 +184,30 @@ export function calculateSubjectStats(
           ? settings.fourThreshold
           : settings.threeThreshold;
 
-    const afterOneThree = (weightedSum + 3 * 1) / (totalWeight + 1);
-    const afterOneThreeControl = (weightedSum + 3 * 2) / (totalWeight + 2);
+    const unitWeight = 2;
+    const afterOneThree = (weightedSum + 3 * unitWeight) / (totalWeight + unitWeight);
 
     if (afterOneThree + 1e-6 < currentFloor) {
-      dropWarning = `Пограничный балл: одна «3» (×1) снизит итог до ${projectedGrade - 1}`;
-    } else if (afterOneThreeControl + 1e-6 < currentFloor) {
-      dropWarning = `Осторожно: «3» за тест (×2) снизит итог до ${projectedGrade - 1}`;
+      dropWarning = `Пограничный балл: одна «3» снизит итог до ${projectedGrade - 1}`;
     } else if (currentFloor > 3) {
       const safeThrees = Math.floor(
-        (weightedSum - currentFloor * totalWeight) / (currentFloor - 3) - 1e-9
+        (weightedSum - currentFloor * totalWeight) / ((currentFloor - 3) * unitWeight) - 1e-9
       );
       if (safeThrees > 0) {
-        safetySummary = `Запас прочности: выдержит до ${safeThrees} ${pluralize(safeThrees, 'тройки', 'троек', 'троек')} (×1)`;
+        safetySummary = `Запас прочности: выдержит до ${safeThrees} ${pluralize(safeThrees, 'тройки', 'троек', 'троек')}`;
       }
     }
 
     if (projectedGrade === 5 && !dropWarning) {
       const safeFours = Math.floor(
         (weightedSum - settings.fiveThreshold * totalWeight) /
-          (settings.fiveThreshold - 4) -
+          ((settings.fiveThreshold - 4) * unitWeight) -
           1e-9
       );
       if (safeFours === 0) {
-        dropWarning = 'На грани «5»: даже одна «4» (×1) опустит балл ниже порога';
+        dropWarning = 'На грани «5»: даже одна «4» опустит балл ниже порога';
       } else if (safeFours > 0 && safeFours <= 3) {
-        safetySummary = `Уверенная «5»: запас ${safeFours} ${pluralize(safeFours, 'четвёрка', 'четвёрки', 'четвёрок')} (×1)`;
+        safetySummary = `Уверенная «5»: запас ${safeFours} ${pluralize(safeFours, 'четвёрка', 'четвёрки', 'четвёрок')}`;
       } else if (safeFours > 3) {
         safetySummary = 'Стабильная «5» с большим запасом';
       }

@@ -24,9 +24,6 @@ export const AdminGrades: React.FC = () => {
   const [workTypeId, setWorkTypeId] = useState<string>(
     state.settings.workTypes[0]?.id || 'control'
   );
-  const [customWeight, setCustomWeight] = useState<string>(
-    String(state.settings.workTypes[0]?.weight ?? 3)
-  );
   const [quarter, setQuarter] = useState<Quarter>(selectedQuarter);
   const [date, setDate] = useState<string>(getTodayIsoDate());
   const [comment, setComment] = useState<string>('');
@@ -45,21 +42,17 @@ export const AdminGrades: React.FC = () => {
 
   const handleSelectWorkType = (id: string) => {
     setWorkTypeId(id);
-    const found = state.settings.workTypes.find((w) => w.id === id);
-    if (found) setCustomWeight(String(found.weight));
   };
 
   const handleSubmitGrade = (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeSubjectId) return;
-    const parsedWeight = parseFloat(customWeight.replace(',', '.'));
-    const weight = Number.isFinite(parsedWeight) && parsedWeight > 0 ? parsedWeight : 1;
 
     addGrade({
       subjectId: activeSubjectId,
       value: gradeValue,
       workTypeId,
-      weight,
+      weight: 2,
       quarter,
       date: date || getTodayIsoDate(),
       comment: comment.trim() || undefined,
@@ -123,8 +116,7 @@ export const AdminGrades: React.FC = () => {
             Админка: Выставление оценок и ДЗ
           </h2>
           <p className="text-xs text-slate-400 mt-0.5">
-            Мгновенное добавление себе оценок с весами — без пароля, сразу пересчитывается у
-            ученика
+            Мгновенное добавление оценок — без пароля, сразу пересчитывается у ученика
           </p>
         </div>
 
@@ -235,39 +227,24 @@ export const AdminGrades: React.FC = () => {
               </div>
             </div>
 
-            {/* Work Type & Weight */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="sm:col-span-2">
-                <label className="block text-xs text-slate-400 mb-1.5">Тип работы</label>
-                <div className="flex flex-wrap gap-1.5">
-                  {state.settings.workTypes.map((wt) => (
-                    <button
-                      key={wt.id}
-                      type="button"
-                      onClick={() => handleSelectWorkType(wt.id)}
-                      className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
-                        workTypeId === wt.id
-                          ? 'bg-indigo-600 text-white'
-                          : 'bg-[#0B0F17] border border-slate-800 text-slate-300 hover:border-slate-700'
-                      }`}
-                    >
-                      {wt.shortLabel} <span className="font-mono opacity-80">×{wt.weight}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs text-slate-400 mb-1.5">Вес (коэфф.)</label>
-                <input
-                  type="number"
-                  step="0.5"
-                  min="0.5"
-                  max="10"
-                  value={customWeight}
-                  onChange={(e) => setCustomWeight(e.target.value)}
-                  className="w-full rounded-lg border border-slate-800 bg-[#0B0F17] px-3 py-2 font-mono text-sm text-slate-100 focus:border-indigo-500 focus:outline-none"
-                />
+            {/* Work Type */}
+            <div>
+              <label className="block text-xs text-slate-400 mb-1.5">Тип работы</label>
+              <div className="flex flex-wrap gap-1.5">
+                {state.settings.workTypes.map((wt) => (
+                  <button
+                    key={wt.id}
+                    type="button"
+                    onClick={() => handleSelectWorkType(wt.id)}
+                    className={`rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                      workTypeId === wt.id
+                        ? 'bg-indigo-600 text-white'
+                        : 'bg-[#0B0F17] border border-slate-800 text-slate-300 hover:border-slate-700'
+                    }`}
+                  >
+                    {wt.shortLabel}
+                  </button>
+                ))}
               </div>
             </div>
 
@@ -301,7 +278,7 @@ export const AdminGrades: React.FC = () => {
               className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-indigo-500 transition-colors"
             >
               <Plus className="h-4 w-4" />
-              Выставить оценку {gradeValue} (×{customWeight || 1})
+              Выставить оценку {gradeValue}
             </button>
           </form>
 

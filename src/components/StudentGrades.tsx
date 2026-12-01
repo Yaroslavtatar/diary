@@ -52,15 +52,6 @@ export const StudentGrades: React.FC = () => {
             Успеваемость и прогноз · {state.settings.quarters[selectedQuarter].label}
           </h2>
           <p className="mt-1 text-xs text-slate-400">
-            Веса работ:{' '}
-            {state.settings.workTypes.map((wt, idx) => (
-              <span key={wt.id}>
-                {idx > 0 && <span className="mx-1.5 text-slate-600">·</span>}
-                <span className="text-slate-300">{wt.shortLabel}</span>{' '}
-                <span className="font-mono text-indigo-400">×{wt.weight}</span>
-              </span>
-            ))}
-            <span className="mx-1.5 text-slate-600">·</span>
             Порог «5» от{' '}
             <span className="font-mono text-slate-300">
               {state.settings.fiveThreshold.toFixed(2)}
@@ -132,7 +123,7 @@ export const StudentGrades: React.FC = () => {
               <thead>
                 <tr className="border-b border-slate-800 bg-[#0E1420] text-[11px] font-medium text-slate-400">
                   <th className="py-3 pl-5 pr-3">Предмет</th>
-                  <th className="py-3 px-3">Оценки (с весом)</th>
+                  <th className="py-3 px-3">Оценки</th>
                   <th className="py-3 px-3 text-right whitespace-nowrap">Средневзв.</th>
                   <th className="py-3 px-3 text-center whitespace-nowrap">Выходит</th>
                   <th className="py-3 px-3">Автоподсказка</th>
@@ -177,7 +168,7 @@ export const StudentGrades: React.FC = () => {
                                   value={g.value}
                                   weight={g.weight}
                                   size="sm"
-                                  title={`${wt?.label || 'Работа'} · вес ×${g.weight} · ${formatDateRu(
+                                  title={`${wt?.label || 'Работа'} · ${formatDateRu(
                                     g.date
                                   )}${g.comment ? ` (${g.comment})` : ''}`}
                                   onClick={() => setModalSubject(subject)}
@@ -244,7 +235,7 @@ export const StudentGrades: React.FC = () => {
                                   {bestUpgrade.neededFives}× «5»
                                 </span>{' '}
                                 <span className="text-slate-400">
-                                  ({bestUpgrade.workTypeLabel.toLowerCase()}, ×{bestUpgrade.weight})
+                                  ({bestUpgrade.workTypeLabel.toLowerCase()})
                                 </span>
                               </div>
                             )}

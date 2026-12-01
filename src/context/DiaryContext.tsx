@@ -18,6 +18,7 @@ import { calculateSubjectStats } from '../utils/gradeMath';
 import { DEFAULT_DIARY_STATE, EMPTY_DIARY_STATE } from '../data/defaultData';
 
 const STORAGE_KEY = 'academik_school_diary_v1';
+const WEIGHT_MIGRATION_KEY = 'academik_weight2_migrated_v1';
 
 interface ToastMessage {
   id: string;
@@ -96,6 +97,17 @@ function loadInitialState(): DiaryState {
     if (!parsed || !parsed.settings || !Array.isArray(parsed.subjects)) {
       return DEFAULT_DIARY_STATE;
     }
+    const needsWeightMigration = !localStorage.getItem(WEIGHT_MIGRATION_KEY);
+    const rawWorkTypes =
+      parsed.settings.workTypes && parsed.settings.workTypes.length > 0
+        ? parsed.settings.workTypes
+        : DEFAULT_DIARY_STATE.settings.workTypes;
+    const rawGrades = Array.isArray(parsed.grades) ? parsed.grades : [];
+
+    if (needsWeightMigration) {
+      localStorage.setItem(WEIGHT_MIGRATION_KEY, '1');
+    }
+
     return {
       settings: {
         ...DEFAULT_DIARY_STATE.settings,
@@ -104,10 +116,9 @@ function loadInitialState(): DiaryState {
           ...DEFAULT_DIARY_STATE.settings.quarters,
           ...(parsed.settings.quarters || {}),
         },
-        workTypes:
-          parsed.settings.workTypes && parsed.settings.workTypes.length > 0
-            ? parsed.settings.workTypes
-            : DEFAULT_DIARY_STATE.settings.workTypes,
+        workTypes: needsWeightMigration
+          ? rawWorkTypes.map((wt) => ({ ...wt, weight: 2 }))
+          : rawWorkTypes,
         bells:
           parsed.settings.bells && parsed.settings.bells.length > 0
             ? parsed.settings.bells
@@ -115,7 +126,9 @@ function loadInitialState(): DiaryState {
       },
       subjects: parsed.subjects,
       schedule: Array.isArray(parsed.schedule) ? parsed.schedule : [],
-      grades: Array.isArray(parsed.grades) ? parsed.grades : [],
+      grades: needsWeightMigration
+        ? rawGrades.map((g) => ({ ...g, weight: 2 }))
+        : rawGrades,
       homework: Array.isArray(parsed.homework) ? parsed.homework : [],
       attendance: Array.isArray(parsed.attendance) ? parsed.attendance : [],
       finalGrades:
@@ -242,9 +255,9 @@ export const DiaryProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const id = makeId('g');
       setState((prev) => ({
         ...prev,
-        grades: [{ ...entry, id }, ...prev.grades],
+        grades: [{ ...entry, weight: 2, id }, ...prev.grades],
       }));
-      notify(`Оценка ${entry.value} (×${entry.weight}) добавлена`);
+      notify(`Оценка ${entry.value} добавлена`);
     },
     [notify]
   );
@@ -348,7 +361,7 @@ export const DiaryProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             subjectId,
             value: val,
             workTypeId: defaultWorkTypeId,
-            weight: defaultWeight,
+            weight: 2,
             quarter,
             date,
           };

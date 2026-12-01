@@ -547,7 +547,7 @@ export const StudentOverview: React.FC = () => {
                           <TrendingUp className="h-3.5 w-3.5 text-indigo-400 shrink-0" />
                           <span>
                             До {stats.nextTargetGrade}: {bestOption.neededFives}× «5» (
-                            {bestOption.workTypeLabel.toLowerCase()}, ×{bestOption.weight})
+                            {bestOption.workTypeLabel.toLowerCase()})
                           </span>
                         </div>
                       )}

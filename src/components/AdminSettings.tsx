@@ -21,7 +21,6 @@ export const AdminSettings: React.FC = () => {
     updateSubject,
     deleteSubject,
     updateSettings,
-    updateWorkType,
     addWorkType,
     deleteWorkType,
     loadDemoData,
@@ -40,7 +39,6 @@ export const AdminSettings: React.FC = () => {
   // New work type form
   const [wtLabel, setWtLabel] = useState('');
   const [wtShort, setWtShort] = useState('');
-  const [wtWeight, setWtWeight] = useState('2.0');
 
   // Confirm reset/clear inline state
   const [confirmAction, setConfirmAction] = useState<'demo' | 'clear' | null>(null);
@@ -64,15 +62,13 @@ export const AdminSettings: React.FC = () => {
   const handleAddWorkType = (e: React.FormEvent) => {
     e.preventDefault();
     if (!wtLabel.trim()) return;
-    const w = parseFloat(wtWeight.replace(',', '.'));
     addWorkType({
       label: wtLabel.trim(),
       shortLabel: wtShort.trim() || wtLabel.trim().slice(0, 8),
-      weight: Number.isFinite(w) && w > 0 ? w : 1,
+      weight: 2,
     });
     setWtLabel('');
     setWtShort('');
-    setWtWeight('2.0');
   };
 
   const handleDownloadJson = () => {
@@ -103,10 +99,10 @@ export const AdminSettings: React.FC = () => {
     <div className="space-y-6">
       <div>
         <h2 className="text-lg font-semibold text-slate-100">
-          Админка: Предметы, веса и четверти
+          Админка: Предметы и настройки
         </h2>
         <p className="text-xs text-slate-400 mt-0.5">
-          Управляй списком дисциплин, весами оценок, порогами округления и резервными копиями
+          Управляй списком дисциплин, типами работ, порогами округления и резервными копиями
         </p>
       </div>
 
@@ -267,14 +263,14 @@ export const AdminSettings: React.FC = () => {
 
       {/* Weights & Thresholds */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Work Types & Weights */}
+        {/* Work Types */}
         <section className="lg:col-span-6 rounded-xl border border-slate-800 bg-[#111827] p-5 space-y-4">
           <div>
             <h3 className="text-base font-semibold text-slate-100">
-              Веса типов работ
+              Типы работ
             </h3>
             <p className="text-xs text-slate-400 mt-0.5">
-              Определяют вклад каждой оценки в средневзвешенный балл
+              Категории оценок для журнала и дневника
             </p>
           </div>
 
@@ -290,33 +286,16 @@ export const AdminSettings: React.FC = () => {
                   </div>
                   <div className="text-xs text-slate-500">Коротко: {wt.shortLabel}</div>
                 </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <span className="text-xs text-slate-500">×</span>
-                  <input
-                    type="number"
-                    step="0.5"
-                    min="0.5"
-                    max="10"
-                    value={wt.weight}
-                    onChange={(e) => {
-                      const val = parseFloat(e.target.value);
-                      if (Number.isFinite(val) && val > 0) {
-                        updateWorkType(wt.id, { weight: val });
-                      }
-                    }}
-                    className="w-16 rounded border border-slate-700 bg-[#111827] px-2 py-1 font-mono text-xs text-slate-100 text-center"
-                  />
-                  {state.settings.workTypes.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => deleteWorkType(wt.id)}
-                      className="rounded p-1 text-slate-500 hover:text-rose-400"
-                      title="Удалить тип работы"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  )}
-                </div>
+                {state.settings.workTypes.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => deleteWorkType(wt.id)}
+                    className="rounded p-1 text-slate-500 hover:text-rose-400 shrink-0"
+                    title="Удалить тип работы"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                )}
               </div>
             ))}
           </div>
@@ -334,16 +313,7 @@ export const AdminSettings: React.FC = () => {
               value={wtShort}
               onChange={(e) => setWtShort(e.target.value)}
               placeholder="Кратко"
-              className="sm:col-span-3 rounded-lg border border-slate-800 bg-[#0B0F17] px-2.5 py-2 text-xs text-slate-100 placeholder:text-slate-600"
-            />
-            <input
-              type="number"
-              step="0.5"
-              min="0.5"
-              max="10"
-              value={wtWeight}
-              onChange={(e) => setWtWeight(e.target.value)}
-              className="sm:col-span-1 rounded-lg border border-slate-800 bg-[#0B0F17] px-2 py-2 font-mono text-xs text-slate-100 text-center"
+              className="sm:col-span-4 rounded-lg border border-slate-800 bg-[#0B0F17] px-2.5 py-2 text-xs text-slate-100 placeholder:text-slate-600"
             />
             <button
               type="submit"

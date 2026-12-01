@@ -94,12 +94,6 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
       state.settings.workTypes[0]?.id ||
       'homework'
   );
-  const [cellWeight, setCellWeight] = useState<string>(() => {
-    const wt =
-      state.settings.workTypes[state.settings.workTypes.length - 1] ||
-      state.settings.workTypes[0];
-    return String(wt?.weight ?? 1);
-  });
   const [cellComment, setCellComment] = useState<string>('');
   const [cellHomework, setCellHomework] = useState<string>('');
 
@@ -162,8 +156,6 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
 
   const saveEditingCell = (cell: ActiveCell, draft: string) => {
     const { gradeValues, attendanceMark } = parseCellInput(draft);
-    const parsedW = parseFloat(cellWeight.replace(',', '.'));
-    const weight = Number.isFinite(parsedW) && parsedW > 0 ? parsedW : 1;
 
     commitCellInput({
       subjectId: cell.subjectId,
@@ -172,7 +164,7 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
       gradeValues,
       attendanceMark,
       defaultWorkTypeId: cellWorkTypeId,
-      defaultWeight: weight,
+      defaultWeight: 2,
     });
   };
 
@@ -255,18 +247,15 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
 
   const handleSelectCellWorkType = (id: string) => {
     setCellWorkTypeId(id);
-    const found = state.settings.workTypes.find((w) => w.id === id);
-    if (found) setCellWeight(String(found.weight));
   };
 
   const handleQuickAddGrade = (val: GradeValue) => {
     if (!activeCell) return;
-    const w = parseFloat(cellWeight.replace(',', '.'));
     addGrade({
       subjectId: activeCell.subjectId,
       value: val,
       workTypeId: cellWorkTypeId,
-      weight: Number.isFinite(w) && w > 0 ? w : 1,
+      weight: 2,
       quarter: selectedQuarter,
       date: activeCell.date,
       comment: cellComment.trim() || undefined,
@@ -454,7 +443,7 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
               </div>
 
               <div className="flex items-center gap-1.5 text-xs">
-                <span className="text-slate-400 hidden sm:inline">Вес при вводе:</span>
+                <span className="text-slate-400 hidden sm:inline">Тип при вводе:</span>
                 <select
                   value={cellWorkTypeId}
                   onChange={(e) => handleSelectCellWorkType(e.target.value)}
@@ -462,7 +451,7 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
                 >
                   {state.settings.workTypes.map((wt) => (
                     <option key={wt.id} value={wt.id}>
-                      {wt.shortLabel} (×{wt.weight})
+                      {wt.shortLabel}
                     </option>
                   ))}
                 </select>
@@ -731,7 +720,7 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
                                     className={`font-mono tabular-nums text-sm font-bold leading-none ${getGradeTextClass(
                                       g.value
                                     )}`}
-                                    title={`Вес ×${g.weight}${g.comment ? ` · ${g.comment}` : ''}`}
+                                    title={g.comment || undefined}
                                   >
                                     {g.value}
                                   </span>
@@ -844,7 +833,7 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
               </div>
               <p className="text-xs text-slate-400 mt-0.5">
                 {editable
-                  ? 'Детали ячейки: уточни вес работы, комментарий или домашнее задание'
+                  ? 'Детали ячейки: уточни тип работы, комментарий или домашнее задание'
                   : 'Детали оценок и заданий за этот день'}
               </p>
             </div>
@@ -888,7 +877,7 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
                           </span>
                           <div className="min-w-0">
                             <div className="text-xs font-medium text-slate-200 truncate">
-                              {wt?.label || 'Работа'} (вес {g.weight})
+                              {wt?.label || 'Работа'}
                             </div>
                             {g.comment && (
                               <div className="text-[11px] text-slate-400 truncate">
@@ -971,19 +960,9 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
                           : 'border border-slate-800 bg-[#0B0F17] text-slate-300 hover:border-slate-700'
                       }`}
                     >
-                      {wt.shortLabel} ({wt.weight})
+                      {wt.shortLabel}
                     </button>
                   ))}
-                  <input
-                    type="number"
-                    step="0.5"
-                    min="0.5"
-                    max="10"
-                    value={cellWeight}
-                    onChange={(e) => setCellWeight(e.target.value)}
-                    className="w-16 rounded border border-slate-700 bg-[#0B0F17] px-2 py-1 font-mono text-xs text-slate-100 text-center"
-                    title="Вес оценки"
-                  />
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">

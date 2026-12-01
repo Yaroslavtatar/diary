@@ -33,7 +33,6 @@ interface GradeTileProps {
 
 export const GradeTile: React.FC<GradeTileProps> = ({
   value,
-  weight,
   title,
   size = 'md',
   onClick,
@@ -51,7 +50,7 @@ export const GradeTile: React.FC<GradeTileProps> = ({
     <Tag
       type={onClick ? 'button' : undefined}
       onClick={onClick}
-      title={title || (weight !== undefined ? `Вес ×${weight}` : undefined)}
+      title={title}
       className={`inline-flex items-center justify-center rounded-md border font-mono tabular-nums font-semibold transition-colors ${sizeClasses} ${getGradeSurfaceClass(value)} ${
         onClick ? 'cursor-pointer hover:brightness-125 focus-visible:outline-2 focus-visible:outline-indigo-500' : ''
       }`}

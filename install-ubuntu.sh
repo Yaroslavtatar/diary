@@ -213,7 +213,11 @@ EOF
   $SUDO ln -sf "$NGINX_CONF" "/etc/nginx/sites-enabled/$SERVICE_NAME"
   $SUDO nginx -t
   $SUDO systemctl enable nginx >/dev/null 2>&1 || true
-  $SUDO systemctl reload nginx
+  $SUDO systemctl restart nginx
+
+  if command -v ufw >/dev/null 2>&1 && $SUDO ufw status 2>/dev/null | grep -q "Status: active"; then
+    $SUDO ufw allow 'Nginx Full' >/dev/null 2>&1 || ($SUDO ufw allow 80/tcp >/dev/null && $SUDO ufw allow 443/tcp >/dev/null)
+  fi
 
   if [[ "${DO_SSL,,}" == "y" ]] && command -v certbot >/dev/null 2>&1; then
     echo "      Выпуск SSL-сертификата Let's Encrypt для $DOMAIN..."
@@ -231,7 +235,7 @@ fi
 
 if [[ "${DO_UFW,,}" == "y" ]] && command -v ufw >/dev/null 2>&1; then
   if [[ -n "$DOMAIN" ]]; then
-    $SUDO ufw allow 'Nginx Full' >/dev/null 2>&1 || $SUDO ufw allow 80/tcp >/dev/null
+    $SUDO ufw allow 'Nginx Full' >/dev/null 2>&1 || ($SUDO ufw allow 80/tcp >/dev/null && $SUDO ufw allow 443/tcp >/dev/null)
   else
     $SUDO ufw allow "${APP_PORT}/tcp" >/dev/null
   fi
