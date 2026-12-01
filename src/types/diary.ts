@@ -11,6 +11,7 @@ export type ActiveTab =
   | 'journal'
   | 'schedule'
   | 'grades'
+  | 'balance'
   | 'report'
   | 'admin-grades'
   | 'admin-schedule'
@@ -46,6 +47,8 @@ export interface QuarterConfig {
   endDate: string;
 }
 
+export type GradePrices = Record<GradeValue, number>;
+
 export interface DiarySettings {
   studentName: string;
   schoolClass: string;
@@ -53,6 +56,7 @@ export interface DiarySettings {
   fiveThreshold: number;
   fourThreshold: number;
   threeThreshold: number;
+  gradePrices: GradePrices;
   quarters: Record<Quarter, QuarterConfig>;
   workTypes: WorkType[];
   bells: BellSlot[];

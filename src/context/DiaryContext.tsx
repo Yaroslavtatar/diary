@@ -7,6 +7,7 @@ import {
   DiarySettings,
   DiaryState,
   GradeEntry,
+  GradePrices,
   GradeValue,
   HomeworkItem,
   Quarter,
@@ -80,6 +81,12 @@ interface DiaryContextValue {
   deleteWorkType: (id: string) => void;
   updateBell: (lessonNumber: number, patch: Partial<BellSlot>) => void;
 
+  // Password-protected grade prices
+  isPriceUnlocked: boolean;
+  unlockPriceSettings: (password: string) => Promise<{ ok: boolean; error?: string }>;
+  lockPriceSettings: () => void;
+  saveGradePrices: (prices: GradePrices) => Promise<{ ok: boolean; error?: string }>;
+
   // Data management
   loadDemoData: () => void;
   clearAllData: () => void;
@@ -112,6 +119,10 @@ function loadInitialState(): DiaryState {
       settings: {
         ...DEFAULT_DIARY_STATE.settings,
         ...parsed.settings,
+        gradePrices: {
+          ...DEFAULT_DIARY_STATE.settings.gradePrices,
+          ...(parsed.settings.gradePrices || {}),
+        },
         quarters: {
           ...DEFAULT_DIARY_STATE.settings.quarters,
           ...(parsed.settings.quarters || {}),
@@ -153,6 +164,7 @@ export const DiaryProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     () => loadInitialState().settings.activeQuarter
   );
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const [priceAuthToken, setPriceAuthToken] = useState<string | null>(null);
   const hasLoadedFromServerRef = useRef(false);
   const saveTimerRef = useRef<number | null>(null);
 
@@ -643,15 +655,107 @@ export const DiaryProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }));
   }, []);
 
+  const unlockPriceSettings = useCallback(
+    async (password: string): Promise<{ ok: boolean; error?: string }> => {
+      try {
+        const res = await fetch('/api/price-auth', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ password }),
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          token?: string;
+          error?: string;
+        };
+        if (!res.ok || !data.token) {
+          return { ok: false, error: data.error || 'Неверный пароль' };
+        }
+        setPriceAuthToken(data.token);
+        notify('Настройка цен разблокирована');
+        return { ok: true };
+      } catch {
+        return { ok: false, error: 'Ошибка соединения с сервером' };
+      }
+    },
+    [notify]
+  );
+
+  const lockPriceSettings = useCallback(() => {
+    const token = priceAuthToken;
+    setPriceAuthToken(null);
+    if (token) {
+      fetch('/api/price-logout', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      }).catch(() => {});
+    }
+    notify('Настройка цен заблокирована', 'info');
+  }, [priceAuthToken, notify]);
+
+  const saveGradePrices = useCallback(
+    async (prices: GradePrices): Promise<{ ok: boolean; error?: string }> => {
+      if (!priceAuthToken) {
+        return { ok: false, error: 'Сначала введи пароль' };
+      }
+      try {
+        const res = await fetch('/api/price-settings', {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${priceAuthToken}`,
+          },
+          body: JSON.stringify({ gradePrices: prices }),
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          gradePrices?: GradePrices;
+          error?: string;
+        };
+        if (res.status === 401) {
+          setPriceAuthToken(null);
+          return { ok: false, error: data.error || 'Сессия истекла, введи пароль снова' };
+        }
+        if (!res.ok || !data.gradePrices) {
+          return { ok: false, error: data.error || 'Не удалось сохранить цены' };
+        }
+        setState((prev) => ({
+          ...prev,
+          settings: {
+            ...prev.settings,
+            gradePrices: data.gradePrices!,
+          },
+        }));
+        notify('Цены оценок сохранены');
+        return { ok: true };
+      } catch {
+        return { ok: false, error: 'Ошибка соединения с сервером' };
+      }
+    },
+    [priceAuthToken, notify]
+  );
+
   // Data management
   const loadDemoData = useCallback(() => {
-    setState(DEFAULT_DIARY_STATE);
+    setState((prev) => ({
+      ...DEFAULT_DIARY_STATE,
+      settings: {
+        ...DEFAULT_DIARY_STATE.settings,
+        gradePrices: prev.settings.gradePrices,
+      },
+    }));
     setSelectedQuarter(DEFAULT_DIARY_STATE.settings.activeQuarter);
     notify('Загружен демонстрационный учебный год');
   }, [notify]);
 
   const clearAllData = useCallback(() => {
-    setState(EMPTY_DIARY_STATE);
+    setState((prev) => ({
+      ...EMPTY_DIARY_STATE,
+      settings: {
+        ...EMPTY_DIARY_STATE.settings,
+        gradePrices: prev.settings.gradePrices,
+      },
+    }));
     notify('Все предметы, оценки и расписание очищены', 'warning');
   }, [notify]);
 
@@ -667,7 +771,13 @@ export const DiaryProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           notify('Неверный формат файла резервной копии', 'warning');
           return false;
         }
-        setState(parsed);
+        setState((prev) => ({
+          ...parsed,
+          settings: {
+            ...parsed.settings,
+            gradePrices: prev.settings.gradePrices,
+          },
+        }));
         setSelectedQuarter(parsed.settings.activeQuarter || 1);
         notify('Дневник успешно восстановлен из файла');
         return true;
@@ -714,6 +824,10 @@ export const DiaryProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         addWorkType,
         deleteWorkType,
         updateBell,
+        isPriceUnlocked: Boolean(priceAuthToken),
+        unlockPriceSettings,
+        lockPriceSettings,
+        saveGradePrices,
         loadDemoData,
         clearAllData,
         importStateJson,

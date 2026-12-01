@@ -12,7 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { useDiary } from '../context/DiaryContext';
-import { AttendanceMark, GradeEntry, GradeValue, Quarter, Subject } from '../types/diary';
+import { AttendanceMark, GradeEntry, GradeValue, Quarter, ScheduleSlot, Subject } from '../types/diary';
 import { calculateSubjectStats, getTodayIsoDate } from '../utils/gradeMath';
 import { getGradeSurfaceClass, getGradeTextClass } from './GradeBadge';
 import { WhatIfModal } from './WhatIfModal';
@@ -24,6 +24,63 @@ interface JournalGridProps {
 interface ActiveCell {
   subjectId: string;
   date: string;
+}
+
+const DEFAULT_QUARTER_BOUNDS: Record<Quarter, { startDate: string; endDate: string }> = {
+  1: { startDate: '2026-09-01', endDate: '2026-10-25' },
+  2: { startDate: '2026-11-05', endDate: '2026-12-28' },
+  3: { startDate: '2027-01-11', endDate: '2027-03-21' },
+  4: { startDate: '2027-04-01', endDate: '2027-05-25' },
+};
+
+const WEEKDAY_SHORT_RU = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
+
+function parseUtcDate(isoDate: string): Date | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return null;
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return Number.isNaN(dt.getTime()) ? null : dt;
+}
+
+function toIsoUtc(dt: Date): string {
+  const y = dt.getUTCFullYear();
+  const m = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(dt.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function getWeekdayShort(isoDate: string): string {
+  const dt = parseUtcDate(isoDate);
+  if (!dt) return '';
+  return WEEKDAY_SHORT_RU[dt.getUTCDay()] || '';
+}
+
+function buildQuarterSchoolDates(
+  quarter: Quarter,
+  qCfg: { startDate: string; endDate: string } | undefined,
+  schedule: ScheduleSlot[]
+): string[] {
+  const fallback = DEFAULT_QUARTER_BOUNDS[quarter];
+  const startDt = parseUtcDate(qCfg?.startDate || '') || parseUtcDate(fallback.startDate);
+  const endDt = parseUtcDate(qCfg?.endDate || '') || parseUtcDate(fallback.endDate);
+  if (!startDt || !endDt || startDt > endDt) return [];
+
+  // Include Mon-Fri always; include Saturday unless user explicitly built a Mon-Fri only schedule
+  const includeSaturday =
+    schedule.length === 0 || schedule.some((s) => s.dayOfWeek === 6);
+
+  const result: string[] = [];
+  const cursor = new Date(startDt.getTime());
+  let guard = 0;
+  while (cursor <= endDt && guard < 150) {
+    const dow = cursor.getUTCDay(); // 0 = Sun, 1..6 = Mon..Sat
+    if (dow !== 0 && (dow !== 6 || includeSaturday)) {
+      result.push(toIsoUtc(cursor));
+    }
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+    guard++;
+  }
+  return result;
 }
 
 function formatShortDate(isoDate: string): string {
@@ -67,7 +124,6 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
   const {
     state,
     selectedQuarter,
-    setSelectedQuarter,
     addGrade,
     deleteGrade,
     setAttendance,
@@ -80,7 +136,7 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
   } = useDiary();
 
   const [onlySummary, setOnlySummary] = useState(false);
-  const [extraDates, setExtraDates] = useState<string[]>([getTodayIsoDate()]);
+  const [extraDates, setExtraDates] = useState<string[]>([]);
   const [newDateInput, setNewDateInput] = useState<string>(getTodayIsoDate());
   const [showAddDate, setShowAddDate] = useState(false);
   const [activeCell, setActiveCell] = useState<ActiveCell | null>(null);
@@ -98,11 +154,15 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
   const [cellHomework, setCellHomework] = useState<string>('');
 
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const todayColRef = useRef<HTMLTableCellElement | null>(null);
   const inlineInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Build sorted list of all dates in the selected quarter
+  // Automatically fill all school days for the selected quarter, plus any dates with entries
   const dateColumns = useMemo(() => {
-    const set = new Set<string>();
+    const qCfg = state.settings.quarters[selectedQuarter];
+    const set = new Set<string>(
+      buildQuarterSchoolDates(selectedQuarter, qCfg, state.schedule)
+    );
     for (const g of state.grades) {
       if (g.quarter === selectedQuarter) set.add(g.date);
     }
@@ -112,7 +172,6 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
     for (const h of state.homework) {
       if (h.quarter === selectedQuarter) set.add(h.dueDate);
     }
-    const qCfg = state.settings.quarters[selectedQuarter];
     for (const d of extraDates) {
       if (
         !qCfg ||
@@ -126,7 +185,29 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
       set.add(getTodayIsoDate());
     }
     return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [state.grades, state.attendance, state.homework, state.settings, selectedQuarter, extraDates]);
+  }, [
+    state.grades,
+    state.attendance,
+    state.homework,
+    state.schedule,
+    state.settings,
+    selectedQuarter,
+    extraDates,
+  ]);
+
+  // Reset active/editing cell and scroll to today (or start) when switching quarters
+  useEffect(() => {
+    setEditingCell(null);
+    setActiveCell(null);
+    const container = scrollContainerRef.current;
+    if (!container) return;
+    if (todayColRef.current) {
+      const targetLeft = Math.max(0, todayColRef.current.offsetLeft - 260);
+      container.scrollTo({ left: targetLeft, behavior: 'auto' });
+    } else {
+      container.scrollTo({ left: 0, behavior: 'auto' });
+    }
+  }, [selectedQuarter]);
 
   useEffect(() => {
     if (editingCell && inlineInputRef.current) {
@@ -230,10 +311,18 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
     }
   };
 
-  const scrollGrid = (dir: 'left' | 'right') => {
-    if (!scrollContainerRef.current) return;
-    scrollContainerRef.current.scrollBy({
-      left: dir === 'left' ? -240 : 240,
+  const scrollGrid = (dir: 'left' | 'right' | 'today') => {
+    const container = scrollContainerRef.current;
+    if (!container) return;
+    if (dir === 'today' && todayColRef.current) {
+      container.scrollTo({
+        left: Math.max(0, todayColRef.current.offsetLeft - 260),
+        behavior: 'smooth',
+      });
+      return;
+    }
+    container.scrollBy({
+      left: dir === 'left' ? -300 : 300,
       behavior: 'smooth',
     });
   };
@@ -389,25 +478,42 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
     <div className="space-y-4">
       {/* Top Journal Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-[#111827] px-4 py-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <h2 className="text-base font-semibold text-indigo-300">Мой Журнал</h2>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <h2 className="text-base font-semibold text-indigo-300">
+            Журнал · {state.settings.quarters[selectedQuarter].label}
+          </h2>
 
-          <div className="flex items-center gap-1 rounded-lg border border-slate-800 bg-[#0B0F17] p-1">
-            {([1, 2, 3, 4] as Quarter[]).map((q) => (
+          {!onlySummary && (
+            <div className="flex items-center gap-1 rounded-lg border border-slate-700/80 bg-[#0B0F17] p-0.5">
               <button
-                key={q}
                 type="button"
-                onClick={() => setSelectedQuarter(q)}
-                className={`rounded-md px-2.5 py-1 text-xs font-mono font-medium transition-colors whitespace-nowrap ${
-                  selectedQuarter === q
-                    ? 'bg-indigo-600 text-white'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
+                onClick={() => scrollGrid('left')}
+                className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white transition-colors"
+                title="Прокрутить даты влево"
+                aria-label="Прокрутить даты влево"
               >
-                {q}ч
+                <ChevronLeft className="h-3.5 w-3.5" />
               </button>
-            ))}
-          </div>
+              {dateColumns.includes(getTodayIsoDate()) && (
+                <button
+                  type="button"
+                  onClick={() => scrollGrid('today')}
+                  className="rounded px-2 py-0.5 text-[11px] font-medium text-indigo-300 hover:bg-indigo-500/15 transition-colors whitespace-nowrap"
+                >
+                  Сегодня
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => scrollGrid('right')}
+                className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white transition-colors"
+                title="Прокрутить даты вправо"
+                aria-label="Прокрутить даты вправо"
+              >
+                <ChevronRight className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )}
 
           {editable && !onlySummary && (
             <>
@@ -418,7 +524,7 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
                   className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-[#0B0F17] px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-indigo-500 transition-colors whitespace-nowrap"
                 >
                   <CalendarPlus className="h-3.5 w-3.5 text-indigo-400" />
-                  Добавить дату
+                  Дата
                 </button>
 
                 {showAddDate && (
@@ -443,7 +549,7 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
               </div>
 
               <div className="flex items-center gap-1.5 text-xs">
-                <span className="text-slate-400 hidden sm:inline">Тип при вводе:</span>
+                <span className="text-slate-400 hidden sm:inline">Тип:</span>
                 <select
                   value={cellWorkTypeId}
                   onChange={(e) => handleSelectCellWorkType(e.target.value)}
@@ -460,14 +566,14 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={handleExportCsv}
             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-[#0B0F17] px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800 transition-colors whitespace-nowrap"
           >
             <Download className="h-3.5 w-3.5 text-slate-400" />
-            Аудит оценок (CSV)
+            CSV
           </button>
 
           <button
@@ -488,7 +594,7 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
             >
               {onlySummary && '✓'}
             </span>
-            Отобразить только итоги
+            Только итоги
           </button>
         </div>
       </div>
@@ -507,35 +613,14 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
 
       {/* Interactive Matrix Journal Grid */}
       <div className="relative rounded-xl border border-slate-800 bg-[#111827] overflow-hidden">
-        {!onlySummary && (
-          <>
-            <button
-              type="button"
-              onClick={() => scrollGrid('left')}
-              className="hidden sm:flex absolute left-[184px] top-1/2 -translate-y-1/2 z-20 h-8 w-8 items-center justify-center rounded-full border border-slate-700 bg-[#0B0F17]/90 text-slate-300 hover:text-white hover:border-indigo-500 shadow-lg"
-              aria-label="Прокрутить даты влево"
-            >
-              <ChevronLeft className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => scrollGrid('right')}
-              className="hidden sm:flex absolute right-[236px] top-1/2 -translate-y-1/2 z-20 h-8 w-8 items-center justify-center rounded-full border border-slate-700 bg-[#0B0F17]/90 text-slate-300 hover:text-white hover:border-indigo-500 shadow-lg"
-              aria-label="Прокрутить даты вправо"
-            >
-              <ChevronRight className="h-4 w-4" />
-            </button>
-          </>
-        )}
-
         <div ref={scrollContainerRef} className="overflow-x-auto">
-          <table className="w-full border-collapse text-left">
+          <table className="w-max min-w-full border-collapse text-left">
             <thead>
               {/* Row 1: Date Headers & Quarter Summary Group Header */}
               <tr className="border-b border-slate-800 bg-[#0E1420] text-xs font-medium text-slate-300">
                 <th
                   rowSpan={2}
-                  className="sticky left-0 z-20 min-w-[175px] border-r border-slate-800 bg-[#0E1420] px-4 py-2.5 align-middle"
+                  className="sticky left-0 z-20 w-[180px] min-w-[180px] border-r border-slate-800 bg-[#0E1420] px-4 py-2.5 align-middle"
                 >
                   <div className="text-xs font-semibold text-slate-200">Предмет</div>
                   <div className="text-[11px] font-normal text-slate-500 mt-0.5">
@@ -557,31 +642,34 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
                         ? state.settings.workTypes.find(
                             (w) => w.id === dayGrades[0].workTypeId
                           )?.shortLabel || 'Оц.'
-                        : 'РУ';
+                        : '';
 
                     return (
                       <th
                         key={dateStr}
-                        className={`min-w-[60px] border-r border-slate-800/80 px-1.5 py-2 text-center font-normal ${
-                          isToday ? 'bg-indigo-500/10' : ''
+                        ref={isToday ? todayColRef : undefined}
+                        className={`w-[52px] min-w-[52px] max-w-[52px] border-r border-slate-800/80 px-1 py-2 text-center font-normal ${
+                          isToday ? 'bg-indigo-500/12' : ''
                         }`}
                       >
                         <div
-                          className={`font-mono tabular-nums text-xs font-semibold ${
+                          className={`font-mono tabular-nums text-[11px] font-semibold ${
                             isToday ? 'text-indigo-300' : 'text-slate-200'
                           }`}
                         >
                           {formatShortDate(dateStr)}
                         </div>
                         <div className="mt-1 flex items-center justify-center gap-1 text-slate-500">
-                          <BookOpen className="h-3 w-3" />
+                          <BookOpen className="h-2.5 w-2.5" />
                           <Home
-                            className={`h-3 w-3 ${hasHw ? 'text-indigo-400' : 'opacity-45'}`}
+                            className={`h-2.5 w-2.5 ${hasHw ? 'text-indigo-400' : 'opacity-40'}`}
                           />
                         </div>
-                        <div className="mt-0.5 text-[10px] text-slate-400 truncate max-w-[56px] mx-auto">
-                          {topWorkType}
-                        </div>
+                        {topWorkType && (
+                          <div className="mt-0.5 text-[10px] text-slate-400 truncate">
+                            {topWorkType}
+                          </div>
+                        )}
                       </th>
                     );
                   })}
@@ -610,17 +698,22 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
                 </th>
               </tr>
 
-              {/* Row 2: Subheaders for Summary Block */}
+              {/* Row 2: Subheaders for Weekday & Summary Block */}
               <tr className="border-b border-slate-800 bg-[#0E1420] text-[11px] font-mono text-slate-400">
                 {!onlySummary &&
-                  dateColumns.map((d) => (
-                    <th
-                      key={`sub-${d}`}
-                      className="border-r border-slate-800/80 py-1 text-center font-normal text-[10px] text-slate-600"
-                    >
-                      {d === getTodayIsoDate() ? 'сег.' : ''}
-                    </th>
-                  ))}
+                  dateColumns.map((d) => {
+                    const isToday = d === getTodayIsoDate();
+                    return (
+                      <th
+                        key={`sub-${d}`}
+                        className={`w-[52px] min-w-[52px] max-w-[52px] border-r border-slate-800/80 py-1 text-center font-normal text-[10px] ${
+                          isToday ? 'text-indigo-300 font-semibold bg-indigo-500/10' : 'text-slate-500'
+                        }`}
+                      >
+                        {isToday ? 'сег.' : getWeekdayShort(d)}
+                      </th>
+                    );
+                  })}
                 <th className="sticky right-[180px] z-20 w-9 border-l border-slate-700 bg-[#131C2E] py-1 text-center font-semibold">
                   У
                 </th>
@@ -688,7 +781,7 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
                           <td
                             key={dateStr}
                             onClick={() => startEditingCell(subj.id, dateStr)}
-                            className={`border-r border-slate-800/80 p-0 text-center align-middle cursor-pointer transition-colors ${
+                            className={`w-[52px] min-w-[52px] max-w-[52px] border-r border-slate-800/80 p-0 text-center align-middle cursor-pointer transition-colors ${
                               isEditing
                                 ? 'bg-indigo-500/25 ring-2 ring-inset ring-indigo-500'
                                 : isSelected

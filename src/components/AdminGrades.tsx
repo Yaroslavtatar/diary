@@ -24,7 +24,6 @@ export const AdminGrades: React.FC = () => {
   const [workTypeId, setWorkTypeId] = useState<string>(
     state.settings.workTypes[0]?.id || 'control'
   );
-  const [quarter, setQuarter] = useState<Quarter>(selectedQuarter);
   const [date, setDate] = useState<string>(getTodayIsoDate());
   const [comment, setComment] = useState<string>('');
 
@@ -53,7 +52,7 @@ export const AdminGrades: React.FC = () => {
       value: gradeValue,
       workTypeId,
       weight: 2,
-      quarter,
+      quarter: selectedQuarter,
       date: date || getTodayIsoDate(),
       comment: comment.trim() || undefined,
     });
@@ -67,7 +66,7 @@ export const AdminGrades: React.FC = () => {
       subjectId: activeHwSubjectId,
       text: hwText.trim(),
       dueDate: hwDueDate || getTodayIsoDate(),
-      quarter,
+      quarter: selectedQuarter,
       done: false,
     });
     setHwText('');
@@ -75,16 +74,16 @@ export const AdminGrades: React.FC = () => {
 
   const filteredGrades = useMemo(() => {
     return state.grades
-      .filter((g) => g.quarter === quarter)
+      .filter((g) => g.quarter === selectedQuarter)
       .filter((g) => historyFilterSubject === 'all' || g.subjectId === historyFilterSubject)
       .sort((a, b) => b.date.localeCompare(a.date));
-  }, [state.grades, quarter, historyFilterSubject]);
+  }, [state.grades, selectedQuarter, historyFilterSubject]);
 
   const quarterHomework = useMemo(() => {
     return state.homework
-      .filter((h) => h.quarter === quarter)
+      .filter((h) => h.quarter === selectedQuarter)
       .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
-  }, [state.homework, quarter]);
+  }, [state.homework, selectedQuarter]);
 
   const getSubjectById = (id: string) => state.subjects.find((s) => s.id === id);
 
@@ -120,52 +119,31 @@ export const AdminGrades: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1 rounded-lg border border-slate-800 bg-[#111827] p-1">
-            <button
-              type="button"
-              onClick={() => setViewMode('journal')}
-              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
-                viewMode === 'journal'
-                  ? 'bg-indigo-600 text-white'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <Table2 className="h-3.5 w-3.5" />
-              Табличный журнал
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('form')}
-              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
-                viewMode === 'form'
-                  ? 'bg-indigo-600 text-white'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <ListPlus className="h-3.5 w-3.5" />
-              Быстрая форма и ДЗ
-            </button>
-          </div>
-
-          {viewMode === 'form' && (
-            <div className="flex items-center gap-1 rounded-lg border border-slate-800 bg-[#111827] p-1">
-              {([1, 2, 3, 4] as Quarter[]).map((q) => (
-                <button
-                  key={q}
-                  type="button"
-                  onClick={() => setQuarter(q)}
-                  className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                    quarter === q
-                      ? 'bg-indigo-600 text-white'
-                      : 'text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  {q} четв.
-                </button>
-              ))}
-            </div>
-          )}
+        <div className="flex items-center gap-1 rounded-lg border border-slate-800 bg-[#111827] p-1">
+          <button
+            type="button"
+            onClick={() => setViewMode('journal')}
+            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+              viewMode === 'journal'
+                ? 'bg-indigo-600 text-white'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Table2 className="h-3.5 w-3.5" />
+            Таблица
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode('form')}
+            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+              viewMode === 'form'
+                ? 'bg-indigo-600 text-white'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <ListPlus className="h-3.5 w-3.5" />
+            Форма и ДЗ
+          </button>
         </div>
       </div>
 
@@ -344,7 +322,7 @@ export const AdminGrades: React.FC = () => {
                   Журнал оценок ({filteredGrades.length})
                 </h3>
                 <p className="text-xs text-slate-400">
-                  {state.settings.quarters[quarter].label}
+                  {state.settings.quarters[selectedQuarter].label}
                 </p>
               </div>
               <select

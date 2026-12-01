@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import express from 'express';
 import type { Request, Response } from 'express';
 import Database from 'better-sqlite3';
@@ -9,6 +10,7 @@ import type {
   DiarySettings,
   DiaryState,
   GradeEntry,
+  GradePrices,
   GradeValue,
   HomeworkItem,
   Quarter,
@@ -41,6 +43,7 @@ db.exec(`
     five_threshold REAL NOT NULL,
     four_threshold REAL NOT NULL,
     three_threshold REAL NOT NULL,
+    grade_prices_json TEXT,
     quarters_json TEXT NOT NULL,
     work_types_json TEXT NOT NULL,
     bells_json TEXT NOT NULL,
@@ -106,6 +109,92 @@ db.exec(`
   );
 `);
 
+const DEFAULT_GRADE_PRICES: GradePrices = { 5: 40, 4: 20, 3: 0, 2: 0 };
+
+const settingsCols = db
+  .prepare('PRAGMA table_info(settings)')
+  .all() as Array<{ name: string }>;
+if (!settingsCols.some((c) => c.name === 'grade_prices_json')) {
+  db.exec('ALTER TABLE settings ADD COLUMN grade_prices_json TEXT');
+}
+
+const DEFAULT_PRICE_PASS_SALT = 'a245597f382739897feb79a2b46db6cd';
+const DEFAULT_PRICE_PASS_HASH =
+  'a8403ba7136d516f61fb9d4a0106f4fbd360bf86000aa9b9d6ae19238c4f785858460efbd2f4249222f261535f351e2536c9ff6da117e84e7cae060b1d35add7';
+const PRICE_SESSION_TTL_MS = 4 * 60 * 60 * 1000;
+const activePriceSessions = new Map<string, number>();
+
+function verifyPricePassword(inputPassword: string): boolean {
+  if (typeof inputPassword !== 'string' || inputPassword.length === 0 || inputPassword.length > 128) {
+    return false;
+  }
+  const envPass = process.env.PRICE_SETTINGS_PASSWORD?.trim();
+  if (envPass) {
+    const a = Buffer.from(inputPassword, 'utf8');
+    const b = Buffer.from(envPass, 'utf8');
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+  }
+  const derived = crypto.scryptSync(inputPassword, DEFAULT_PRICE_PASS_SALT, 64);
+  const expected = Buffer.from(DEFAULT_PRICE_PASS_HASH, 'hex');
+  return derived.length === expected.length && crypto.timingSafeEqual(derived, expected);
+}
+
+function issuePriceToken(): string {
+  const now = Date.now();
+  for (const [k, exp] of activePriceSessions.entries()) {
+    if (exp <= now) activePriceSessions.delete(k);
+  }
+  const token = crypto.randomBytes(32).toString('hex');
+  activePriceSessions.set(token, now + PRICE_SESSION_TTL_MS);
+  return token;
+}
+
+function getBearerToken(req: Request): string | null {
+  const auth = req.headers.authorization;
+  if (!auth || !auth.startsWith('Bearer ')) return null;
+  const token = auth.slice(7).trim();
+  return token.length > 0 ? token : null;
+}
+
+function isValidPriceToken(req: Request): boolean {
+  const token = getBearerToken(req);
+  if (!token) return false;
+  const exp = activePriceSessions.get(token);
+  if (!exp) return false;
+  if (exp <= Date.now()) {
+    activePriceSessions.delete(token);
+    return false;
+  }
+  return true;
+}
+
+function sanitizeGradePrices(raw: unknown): GradePrices | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const grades: GradeValue[] = [5, 4, 3, 2];
+  const result: Partial<GradePrices> = {};
+  for (const g of grades) {
+    const val = Number(obj[String(g)]);
+    if (!Number.isFinite(val) || val < -100000 || val > 100000) {
+      return null;
+    }
+    result[g] = Math.round(val * 100) / 100;
+  }
+  return result as GradePrices;
+}
+
+function parseStoredGradePrices(rawJson: unknown): GradePrices {
+  if (typeof rawJson === 'string' && rawJson.trim()) {
+    try {
+      const parsed = sanitizeGradePrices(JSON.parse(rawJson));
+      if (parsed) return parsed;
+    } catch {
+      // ignore invalid json
+    }
+  }
+  return { ...DEFAULT_GRADE_PRICES };
+}
+
 const INITIAL_SEED_STATE: DiaryState = {
   settings: {
     studentName: 'Мой дневник',
@@ -114,6 +203,7 @@ const INITIAL_SEED_STATE: DiaryState = {
     fiveThreshold: 4.5,
     fourThreshold: 3.5,
     threeThreshold: 2.5,
+    gradePrices: { ...DEFAULT_GRADE_PRICES },
     quarters: {
       1: { label: '1 четверть', startDate: '2026-09-01', endDate: '2026-10-25' },
       2: { label: '2 четверть', startDate: '2026-11-05', endDate: '2026-12-28' },
@@ -423,6 +513,7 @@ function validateDiaryState(input: unknown): DiaryState | null {
     fiveThreshold: fiveT,
     fourThreshold: fourT,
     threeThreshold: threeT,
+    gradePrices: sanitizeGradePrices(s.gradePrices) ?? { ...DEFAULT_GRADE_PRICES },
     quarters: s.quarters as DiarySettings['quarters'],
     workTypes: s.workTypes as DiarySettings['workTypes'],
     bells: s.bells as DiarySettings['bells'],
@@ -445,8 +536,8 @@ const writeFullState = db.transaction((diary: DiaryState) => {
     `INSERT INTO settings (
       id, student_name, school_class, active_quarter,
       five_threshold, four_threshold, three_threshold,
-      quarters_json, work_types_json, bells_json, updated_at
-    ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      grade_prices_json, quarters_json, work_types_json, bells_json, updated_at
+    ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(
     diary.settings.studentName,
     diary.settings.schoolClass,
@@ -454,6 +545,7 @@ const writeFullState = db.transaction((diary: DiaryState) => {
     diary.settings.fiveThreshold,
     diary.settings.fourThreshold,
     diary.settings.threeThreshold,
+    JSON.stringify(diary.settings.gradePrices),
     JSON.stringify(diary.settings.quarters),
     JSON.stringify(diary.settings.workTypes),
     JSON.stringify(diary.settings.bells),
@@ -606,6 +698,7 @@ function readFullState(): DiaryState {
       fiveThreshold: Number(settingsRow.five_threshold),
       fourThreshold: Number(settingsRow.four_threshold),
       threeThreshold: Number(settingsRow.three_threshold),
+      gradePrices: parseStoredGradePrices(settingsRow.grade_prices_json),
       quarters: JSON.parse(String(settingsRow.quarters_json)),
       workTypes: JSON.parse(String(settingsRow.work_types_json)),
       bells: JSON.parse(String(settingsRow.bells_json)),
@@ -709,11 +802,56 @@ async function startServer() {
     }
 
     try {
+      // Grade prices can only be changed via authenticated /api/price-settings
+      const existingRow = db
+        .prepare('SELECT grade_prices_json FROM settings WHERE id = 1')
+        .get() as { grade_prices_json?: string } | undefined;
+      if (existingRow) {
+        validated.settings.gradePrices = parseStoredGradePrices(existingRow.grade_prices_json);
+      }
       writeFullState(validated);
       res.json({ ok: true });
     } catch (err) {
       console.error('SQLite write failed:', err);
       res.status(500).json({ error: 'Failed to save diary database' });
+    }
+  });
+
+  app.post('/api/price-auth', (req: Request, res: Response) => {
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    if (!verifyPricePassword(password)) {
+      res.status(401).json({ error: 'Неверный пароль' });
+      return;
+    }
+    const token = issuePriceToken();
+    res.json({ ok: true, token });
+  });
+
+  app.post('/api/price-logout', (req: Request, res: Response) => {
+    const token = getBearerToken(req);
+    if (token) activePriceSessions.delete(token);
+    res.json({ ok: true });
+  });
+
+  app.put('/api/price-settings', (req: Request, res: Response) => {
+    if (!isValidPriceToken(req)) {
+      res.status(401).json({ error: 'Требуется пароль для изменения цен' });
+      return;
+    }
+    const sanitized = sanitizeGradePrices(req.body?.gradePrices);
+    if (!sanitized) {
+      res.status(400).json({ error: 'Некорректные значения цен' });
+      return;
+    }
+    try {
+      db.prepare('UPDATE settings SET grade_prices_json = ?, updated_at = ? WHERE id = 1').run(
+        JSON.stringify(sanitized),
+        new Date().toISOString()
+      );
+      res.json({ ok: true, gradePrices: sanitized });
+    } catch (err) {
+      console.error('SQLite price settings update failed:', err);
+      res.status(500).json({ error: 'Failed to update grade prices' });
     }
   });
 

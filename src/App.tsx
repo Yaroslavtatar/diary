@@ -10,6 +10,7 @@ import {
   GraduationCap,
   ShieldCheck,
   Table2,
+  Wallet,
   X,
 } from 'lucide-react';
 import { DiaryProvider, useDiary } from './context/DiaryContext';
@@ -18,6 +19,7 @@ import { StudentOverview } from './components/StudentOverview';
 import { JournalGrid } from './components/JournalGrid';
 import { StudentSchedule } from './components/StudentSchedule';
 import { StudentGrades } from './components/StudentGrades';
+import { StudentBalance } from './components/StudentBalance';
 import { StudentReportCard } from './components/StudentReportCard';
 import { AdminGrades } from './components/AdminGrades';
 import { AdminSchedule } from './components/AdminSchedule';
@@ -28,6 +30,7 @@ const STUDENT_NAV: { id: ActiveTab; label: string; icon: React.ComponentType<{ c
   { id: 'journal', label: 'Журнал (таблица)', icon: Table2 },
   { id: 'schedule', label: 'Расписание недели', icon: CalendarDays },
   { id: 'grades', label: 'Оценки и прогноз', icon: BarChart3 },
+  { id: 'balance', label: 'Баланс', icon: Wallet },
   { id: 'report', label: 'Годовой табель', icon: Award },
 ];
 
@@ -155,25 +158,27 @@ const DiaryShell: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-3 shrink-0">
-            {/* Quarter Selector (visible in Student views except Report) */}
-            {mode === 'student' && activeTab !== 'report' && (
-              <div className="flex items-center gap-1 rounded-lg border border-slate-800 bg-[#111827] p-1">
-                {([1, 2, 3, 4] as Quarter[]).map((q) => (
-                  <button
-                    key={q}
-                    type="button"
-                    onClick={() => setSelectedQuarter(q)}
-                    className={`rounded-md px-2.5 py-1 text-xs font-mono font-medium transition-colors whitespace-nowrap shrink-0 ${
-                      selectedQuarter === q
-                        ? 'bg-indigo-600 text-white'
-                        : 'text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    {q} ч
-                  </button>
-                ))}
-              </div>
-            )}
+            {/* Unified Quarter Selector */}
+            {activeTab !== 'report' &&
+              activeTab !== 'admin-schedule' &&
+              activeTab !== 'admin-settings' && (
+                <div className="flex items-center gap-1 rounded-lg border border-slate-800 bg-[#111827] p-1">
+                  {([1, 2, 3, 4] as Quarter[]).map((q) => (
+                    <button
+                      key={q}
+                      type="button"
+                      onClick={() => setSelectedQuarter(q)}
+                      className={`rounded-md px-2.5 py-1 text-xs font-mono font-medium transition-colors whitespace-nowrap shrink-0 ${
+                        selectedQuarter === q
+                          ? 'bg-indigo-600 text-white'
+                          : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {q} ч
+                    </button>
+                  ))}
+                </div>
+              )}
 
             {/* Mobile Quick Mode Toggle */}
             <button
@@ -192,6 +197,7 @@ const DiaryShell: React.FC = () => {
           {activeTab === 'journal' && <JournalGrid editable={false} />}
           {activeTab === 'schedule' && <StudentSchedule />}
           {activeTab === 'grades' && <StudentGrades />}
+          {activeTab === 'balance' && <StudentBalance />}
           {activeTab === 'report' && <StudentReportCard />}
           {activeTab === 'admin-grades' && <AdminGrades />}
           {activeTab === 'admin-schedule' && <AdminSchedule />}
@@ -201,7 +207,7 @@ const DiaryShell: React.FC = () => {
 
       {/* Mobile Bottom Navigation (Compact <= 15% height) */}
       <nav
-        className="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-slate-800 bg-[#0E1420]/95 backdrop-blur-md flex items-center justify-around px-2 py-1.5"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t border-slate-800 bg-[#0E1420]/95 backdrop-blur-md flex items-center justify-around px-1 py-1.5"
         aria-label="Мобильная навигация"
       >
         {navItems.map((item) => {
@@ -212,12 +218,12 @@ const DiaryShell: React.FC = () => {
               key={item.id}
               type="button"
               onClick={() => setActiveTab(item.id)}
-              className={`flex flex-col items-center gap-0.5 rounded-lg px-2.5 py-1 text-[11px] font-medium transition-colors ${
+              className={`flex flex-col items-center gap-0.5 rounded-lg px-1.5 py-1 text-[10px] font-medium transition-colors ${
                 isActive ? 'text-indigo-400' : 'text-slate-400'
               }`}
             >
               <Icon className="h-4 w-4" />
-              <span className="truncate max-w-[76px]">{item.label.split(' ')[0]}</span>
+              <span className="truncate max-w-[58px]">{item.label.split(' ')[0]}</span>
             </button>
           );
         })}

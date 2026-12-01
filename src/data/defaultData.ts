@@ -8,6 +8,7 @@ export const DEFAULT_DIARY_STATE: DiaryState = {
     fiveThreshold: 4.5,
     fourThreshold: 3.5,
     threeThreshold: 2.5,
+    gradePrices: { 5: 40, 4: 20, 3: 0, 2: 0 },
     quarters: {
       1: { label: '1 четверть', startDate: '2026-09-01', endDate: '2026-10-25' },
       2: { label: '2 четверть', startDate: '2026-11-05', endDate: '2026-12-28' },

@@ -1,7 +1,7 @@
-import React, { useRef, useState } from 'react';
-import { Download, Plus, RotateCcw, Trash2, Upload } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Coins, Download, Lock, Plus, RotateCcw, Save, Trash2, Unlock, Upload } from 'lucide-react';
 import { useDiary } from '../context/DiaryContext';
-import { Quarter } from '../types/diary';
+import { GradePrices, GradeValue, Quarter } from '../types/diary';
 
 const COLOR_SWATCHES = [
   '#6366F1',
@@ -23,6 +23,10 @@ export const AdminSettings: React.FC = () => {
     updateSettings,
     addWorkType,
     deleteWorkType,
+    isPriceUnlocked,
+    unlockPriceSettings,
+    lockPriceSettings,
+    saveGradePrices,
     loadDemoData,
     clearAllData,
     exportStateJson,
@@ -43,6 +47,61 @@ export const AdminSettings: React.FC = () => {
   // Confirm reset/clear inline state
   const [confirmAction, setConfirmAction] = useState<'demo' | 'clear' | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Password-protected grade prices
+  const [pricePassword, setPricePassword] = useState('');
+  const [priceAuthError, setPriceAuthError] = useState<string | null>(null);
+  const [priceBusy, setPriceBusy] = useState(false);
+  const [priceDrafts, setPriceDrafts] = useState<Record<GradeValue, string>>(() => ({
+    5: String(state.settings.gradePrices?.[5] ?? 40),
+    4: String(state.settings.gradePrices?.[4] ?? 20),
+    3: String(state.settings.gradePrices?.[3] ?? 0),
+    2: String(state.settings.gradePrices?.[2] ?? 0),
+  }));
+
+  useEffect(() => {
+    setPriceDrafts({
+      5: String(state.settings.gradePrices?.[5] ?? 40),
+      4: String(state.settings.gradePrices?.[4] ?? 20),
+      3: String(state.settings.gradePrices?.[3] ?? 0),
+      2: String(state.settings.gradePrices?.[2] ?? 0),
+    });
+  }, [state.settings.gradePrices, isPriceUnlocked]);
+
+  const handleUnlockPrices = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pricePassword) return;
+    setPriceBusy(true);
+    setPriceAuthError(null);
+    const res = await unlockPriceSettings(pricePassword);
+    setPriceBusy(false);
+    if (res.ok) {
+      setPricePassword('');
+    } else {
+      setPriceAuthError(res.error || 'Неверный пароль');
+    }
+  };
+
+  const handleSavePrices = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const parseVal = (raw: string, fallback: number) => {
+      const n = parseFloat(raw.replace(',', '.'));
+      return Number.isFinite(n) ? n : fallback;
+    };
+    const nextPrices: GradePrices = {
+      5: parseVal(priceDrafts[5], 40),
+      4: parseVal(priceDrafts[4], 20),
+      3: parseVal(priceDrafts[3], 0),
+      2: parseVal(priceDrafts[2], 0),
+    };
+    setPriceBusy(true);
+    setPriceAuthError(null);
+    const res = await saveGradePrices(nextPrices);
+    setPriceBusy(false);
+    if (!res.ok) {
+      setPriceAuthError(res.error || 'Ошибка сохранения');
+    }
+  };
 
   const handleAddSubject = (e: React.FormEvent) => {
     e.preventDefault();
@@ -513,6 +572,142 @@ export const AdminSettings: React.FC = () => {
           </div>
         </section>
       </div>
+
+      {/* Password-Protected Grade Prices */}
+      <section className="rounded-xl border border-slate-800 bg-[#111827] p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-4">
+          <div className="flex items-center gap-2.5">
+            {isPriceUnlocked ? (
+              <Unlock className="h-5 w-5 text-emerald-400 shrink-0" />
+            ) : (
+              <Lock className="h-5 w-5 text-amber-400 shrink-0" />
+            )}
+            <div>
+              <h3 className="text-base font-semibold text-slate-100">
+                Стоимость оценок (Баланс ученика)
+              </h3>
+              <p className="text-xs text-slate-400 mt-0.5">
+                {isPriceUnlocked
+                  ? 'Укажи сумму в рублях за каждую оценку (можно 0 или минус за штраф)'
+                  : 'Редактирование тарифов защищено паролем'}
+              </p>
+            </div>
+          </div>
+
+          {isPriceUnlocked && (
+            <button
+              type="button"
+              onClick={lockPriceSettings}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-[#0B0F17] px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-800 transition-colors"
+            >
+              <Lock className="h-3.5 w-3.5" />
+              Заблокировать
+            </button>
+          )}
+        </div>
+
+        {!isPriceUnlocked ? (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+            <div className="lg:col-span-6 grid grid-cols-4 gap-2.5">
+              {([5, 4, 3, 2] as GradeValue[]).map((val) => (
+                <div
+                  key={val}
+                  className="rounded-lg border border-slate-800 bg-[#0B0F17] px-3 py-2.5 text-center"
+                >
+                  <div className="text-[11px] text-slate-500">Оценка {val}</div>
+                  <div className="mt-1 font-mono tabular-nums text-sm font-bold text-slate-200">
+                    {state.settings.gradePrices?.[val] ?? 0} ₽
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <form
+              onSubmit={handleUnlockPrices}
+              className="lg:col-span-6 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5"
+            >
+              <input
+                type="password"
+                value={pricePassword}
+                onChange={(e) => {
+                  setPricePassword(e.target.value);
+                  if (priceAuthError) setPriceAuthError(null);
+                }}
+                placeholder="Введи пароль для изменения цен..."
+                className="flex-1 rounded-lg border border-slate-700 bg-[#0B0F17] px-3.5 py-2 text-xs text-slate-100 placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={priceBusy || !pricePassword}
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50 transition-colors whitespace-nowrap"
+              >
+                <Unlock className="h-3.5 w-3.5" />
+                Разблокировать
+              </button>
+            </form>
+            {priceAuthError && (
+              <div className="lg:col-span-12 text-xs text-rose-400">{priceAuthError}</div>
+            )}
+          </div>
+        ) : (
+          <form onSubmit={handleSavePrices} className="space-y-4">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              {(
+                [
+                  { val: 5 as GradeValue, label: 'За пятёрку (5)', color: 'text-emerald-400' },
+                  { val: 4 as GradeValue, label: 'За четвёрку (4)', color: 'text-sky-400' },
+                  { val: 3 as GradeValue, label: 'За тройку (3)', color: 'text-amber-400' },
+                  { val: 2 as GradeValue, label: 'За двойку (2)', color: 'text-rose-400' },
+                ]
+              ).map((item) => (
+                <div
+                  key={item.val}
+                  className="rounded-lg border border-slate-800 bg-[#0B0F17] p-3"
+                >
+                  <label className={`block text-xs font-medium mb-1.5 ${item.color}`}>
+                    {item.label}
+                  </label>
+                  <div className="relative">
+                    <input
+                      type="number"
+                      step="1"
+                      min="-100000"
+                      max="100000"
+                      value={priceDrafts[item.val]}
+                      onChange={(e) =>
+                        setPriceDrafts((prev) => ({ ...prev, [item.val]: e.target.value }))
+                      }
+                      className="w-full rounded-md border border-slate-700 bg-[#111827] pl-3 pr-7 py-2 font-mono text-sm font-semibold text-slate-100 focus:border-indigo-500 focus:outline-none"
+                    />
+                    <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 font-mono text-xs text-slate-500">
+                      ₽
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {priceAuthError && (
+              <div className="text-xs text-rose-400">{priceAuthError}</div>
+            )}
+
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-1.5 text-xs text-slate-500">
+                <Coins className="h-3.5 w-3.5 text-amber-400" />
+                Баланс ученика пересчитается автоматически
+              </div>
+              <button
+                type="submit"
+                disabled={priceBusy}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-medium text-white hover:bg-emerald-500 disabled:opacity-50 transition-colors"
+              >
+                <Save className="h-3.5 w-3.5" />
+                Сохранить цены
+              </button>
+            </div>
+          </form>
+        )}
+      </section>
     </div>
   );
 };
