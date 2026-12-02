@@ -425,6 +425,26 @@ export function isSubjectExcludedFromBalance(
   );
 }
 
+export function isGradeExcludedFromBalance(
+  grade: { excludeFromBalance?: boolean },
+  subject?: { name: string; excludeFromBalance?: boolean } | null
+): boolean {
+  if (typeof grade.excludeFromBalance === 'boolean') {
+    return grade.excludeFromBalance;
+  }
+  return isSubjectExcludedFromBalance(subject);
+}
+
+export function getNextGradeExcludeFlag(
+  grade: { excludeFromBalance?: boolean },
+  subject?: { name: string; excludeFromBalance?: boolean } | null
+): boolean | undefined {
+  const subjExcluded = isSubjectExcludedFromBalance(subject);
+  const currentlyExcluded = isGradeExcludedFromBalance(grade, subject);
+  const targetExcluded = !currentlyExcluded;
+  return targetExcluded === subjExcluded ? undefined : targetExcluded;
+}
+
 export const DEFAULT_QUARTER_BOUNDS: Record<Quarter, { startDate: string; endDate: string }> = {
   1: { startDate: '2026-09-01', endDate: '2026-10-25' },
   2: { startDate: '2026-11-05', endDate: '2026-12-30' },

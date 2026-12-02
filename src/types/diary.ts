@@ -91,6 +91,7 @@ export interface GradeEntry {
   quarter: Quarter;
   date: string;
   comment?: string;
+  excludeFromBalance?: boolean;
 }
 
 export interface HomeworkItem {

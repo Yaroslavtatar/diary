@@ -21,10 +21,13 @@ import {
   formatDateRu,
   formatShortDate,
   getLessonStatus,
+  getNextGradeExcludeFlag,
   getSchoolDayInfo,
   getTodayIsoDate,
   getWeekDaysList,
   getWeekStartMondayIso,
+  isGradeExcludedFromBalance,
+  isSubjectExcludedFromBalance,
 } from '../utils/gradeMath';
 import { GradeTile, getGradeSurfaceClass, getGradeTextClass } from './GradeBadge';
 import { WhatIfModal } from './WhatIfModal';
@@ -37,6 +40,7 @@ export const StudentOverview: React.FC = () => {
     setMode,
     toggleHomework,
     addGrade,
+    updateGrade,
     deleteGrade,
     setAttendance,
     loadDemoData,
@@ -48,6 +52,7 @@ export const StudentOverview: React.FC = () => {
   const [modalSubject, setModalSubject] = useState<Subject | null>(null);
   const [modalInitialTab, setModalInitialTab] = useState<'days' | 'whatif'>('days');
   const [quickSlotId, setQuickSlotId] = useState<string | null>(null);
+  const [quickBalanceMode, setQuickBalanceMode] = useState<'auto' | 'include' | 'exclude'>('auto');
   const [quickWorkTypeId, setQuickWorkTypeId] = useState<string>(
     state.settings.workTypes[state.settings.workTypes.length - 1]?.id ||
       state.settings.workTypes[0]?.id ||
@@ -422,7 +427,10 @@ export const StudentOverview: React.FC = () => {
                             )}
                             <button
                               type="button"
-                              onClick={() => setQuickSlotId(isQuickOpen ? null : slot.id)}
+                              onClick={() => {
+                                setQuickBalanceMode('auto');
+                                setQuickSlotId(isQuickOpen ? null : slot.id);
+                              }}
                               title={`Поставить оценку за ${formatShortDate(viewDayIso)}`}
                               className={`inline-flex h-6 w-6 items-center justify-center rounded border text-xs transition-colors ${
                                 isQuickOpen
@@ -462,22 +470,55 @@ export const StudentOverview: React.FC = () => {
 
                       {isQuickOpen && (
                         <div className="mt-3 ml-10 sm:ml-36 rounded-lg border border-indigo-500/35 bg-[#0B0F17] p-2.5 space-y-2">
-                          <div className="flex flex-wrap items-center gap-1">
-                            {state.settings.workTypes.map((wt) => (
-                              <button
-                                key={wt.id}
-                                type="button"
-                                onClick={() => setQuickWorkTypeId(wt.id)}
-                                className={`rounded px-2 py-0.5 text-[11px] font-medium transition-colors ${
-                                  quickWorkTypeId === wt.id
-                                    ? 'bg-indigo-600 text-white'
-                                    : 'bg-slate-800/80 text-slate-400 hover:text-slate-200'
-                                }`}
-                              >
-                                {wt.shortLabel}
-                              </button>
-                            ))}
+                          <div className="flex flex-wrap items-center justify-between gap-1.5">
+                            <div className="flex flex-wrap items-center gap-1">
+                              {state.settings.workTypes.map((wt) => (
+                                <button
+                                  key={wt.id}
+                                  type="button"
+                                  onClick={() => setQuickWorkTypeId(wt.id)}
+                                  className={`rounded px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                                    quickWorkTypeId === wt.id
+                                      ? 'bg-indigo-600 text-white'
+                                      : 'bg-slate-800/80 text-slate-400 hover:text-slate-200'
+                                  }`}
+                                >
+                                  {wt.shortLabel}
+                                </button>
+                              ))}
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setQuickBalanceMode((prev) => {
+                                  const currentCount =
+                                    prev === 'auto'
+                                      ? !isSubjectExcludedFromBalance(subj)
+                                      : prev === 'include';
+                                  return currentCount ? 'exclude' : 'include';
+                                })
+                              }
+                              className={`rounded border px-2 py-0.5 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                                (
+                                  quickBalanceMode === 'auto'
+                                    ? !isSubjectExcludedFromBalance(subj)
+                                    : quickBalanceMode === 'include'
+                                )
+                                  ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
+                                  : 'border-slate-700 bg-[#111827] text-slate-400'
+                              }`}
+                            >
+                              {(
+                                quickBalanceMode === 'auto'
+                                  ? !isSubjectExcludedFromBalance(subj)
+                                  : quickBalanceMode === 'include'
+                              )
+                                ? '₽ В баланс'
+                                : '₽ Без опл.'}
+                            </button>
                           </div>
+
                           <div className="flex flex-wrap items-center gap-1.5">
                             {([5, 4, 3, 2] as GradeValue[]).map((val) => (
                               <button
@@ -491,6 +532,10 @@ export const StudentOverview: React.FC = () => {
                                     weight: 2,
                                     quarter: viewDayQuarter,
                                     date: viewDayIso,
+                                    excludeFromBalance:
+                                      quickBalanceMode === 'auto'
+                                        ? undefined
+                                        : quickBalanceMode === 'exclude',
                                   })
                                 }
                                 className={`h-7 w-8 rounded border font-mono text-xs font-bold transition-all hover:brightness-125 ${getGradeSurfaceClass(
@@ -528,20 +573,54 @@ export const StudentOverview: React.FC = () => {
                               );
                             })}
 
-                            {dayGrades.map((g) => (
-                              <button
-                                key={g.id}
-                                type="button"
-                                onClick={() => deleteGrade(g.id)}
-                                title="Удалить оценку"
-                                className={`ml-auto inline-flex items-center gap-0.5 rounded border px-1.5 py-0.5 font-mono text-[11px] font-bold ${getGradeSurfaceClass(
-                                  g.value
-                                )}`}
-                              >
-                                {g.value}
-                                <X className="h-2.5 w-2.5 opacity-75" />
-                              </button>
-                            ))}
+                            {dayGrades.length > 0 && (
+                              <div className="ml-auto flex flex-wrap items-center gap-1">
+                                {dayGrades.map((g) => {
+                                  const excluded = isGradeExcludedFromBalance(g, subj);
+                                  return (
+                                    <div
+                                      key={g.id}
+                                      className={`inline-flex items-center rounded border font-mono text-[11px] font-bold overflow-hidden ${getGradeSurfaceClass(
+                                        g.value
+                                      )}`}
+                                    >
+                                      <span className="px-1.5 py-0.5">{g.value}</span>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          updateGrade(g.id, {
+                                            excludeFromBalance: getNextGradeExcludeFlag(
+                                              g,
+                                              subj
+                                            ),
+                                          })
+                                        }
+                                        title={
+                                          excluded
+                                            ? 'Не учитывается в балансе (нажми, чтобы учитывать)'
+                                            : 'Учитывается в балансе (нажми, чтобы исключить)'
+                                        }
+                                        className={`border-l border-current/20 px-1 py-0.5 text-[10px] ${
+                                          excluded
+                                            ? 'opacity-45 line-through'
+                                            : 'bg-emerald-500/20 text-emerald-200'
+                                        }`}
+                                      >
+                                        ₽
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => deleteGrade(g.id)}
+                                        title="Удалить оценку"
+                                        className="border-l border-current/20 px-1 py-0.5 opacity-75 hover:opacity-100"
+                                      >
+                                        <X className="h-2.5 w-2.5" />
+                                      </button>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
                           </div>
                         </div>
                       )}

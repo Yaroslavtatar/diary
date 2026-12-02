@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   BookPlus,
   CalendarDays,
@@ -20,7 +20,10 @@ import {
   formatDateRu,
   formatShortDate,
   getDayOfWeekFromIso,
+  getNextGradeExcludeFlag,
   getTodayIsoDate,
+  isGradeExcludedFromBalance,
+  isSubjectExcludedFromBalance,
 } from '../utils/gradeMath';
 import { GradeTile, getGradeSurfaceClass } from './GradeBadge';
 import { JournalGrid } from './JournalGrid';
@@ -32,6 +35,7 @@ export const AdminGrades: React.FC = () => {
     state,
     selectedQuarter,
     addGrade,
+    updateGrade,
     deleteGrade,
     setAttendance,
     addHomework,
@@ -59,6 +63,7 @@ export const AdminGrades: React.FC = () => {
       'homework'
   );
   const [dayComment, setDayComment] = useState<string>('');
+  const [dayBalanceMode, setDayBalanceMode] = useState<'auto' | 'include' | 'exclude'>('auto');
   const [modalSubject, setModalSubject] = useState<Subject | null>(null);
 
   // Homework form
@@ -68,10 +73,19 @@ export const AdminGrades: React.FC = () => {
 
   const [historyFilterSubject, setHistoryFilterSubject] = useState<string>('all');
 
-  const activeSubjectId =
-    state.subjects.find((s) => s.id === subjectId)?.id || state.subjects[0]?.id || '';
+  const activeSubject =
+    state.subjects.find((s) => s.id === subjectId) || state.subjects[0];
+  const activeSubjectId = activeSubject?.id || '';
   const activeHwSubjectId =
     state.subjects.find((s) => s.id === hwSubjectId)?.id || state.subjects[0]?.id || '';
+
+  const [formCountInBalance, setFormCountInBalance] = useState<boolean>(
+    () => !isSubjectExcludedFromBalance(activeSubject)
+  );
+
+  useEffect(() => {
+    setFormCountInBalance(!isSubjectExcludedFromBalance(activeSubject));
+  }, [activeSubject?.id, activeSubject?.excludeFromBalance, activeSubject?.name]);
 
   const handleSubmitGrade = (e: React.FormEvent) => {
     e.preventDefault();
@@ -82,6 +96,7 @@ export const AdminGrades: React.FC = () => {
       state.settings.quarters,
       selectedQuarter
     );
+    const subjectDefaultCount = !isSubjectExcludedFromBalance(activeSubject);
 
     addGrade({
       subjectId: activeSubjectId,
@@ -91,6 +106,8 @@ export const AdminGrades: React.FC = () => {
       quarter: targetQuarter,
       date: targetDate,
       comment: comment.trim() || undefined,
+      excludeFromBalance:
+        formCountInBalance === subjectDefaultCount ? undefined : !formCountInBalance,
     });
     setComment('');
   };
@@ -210,20 +227,47 @@ export const AdminGrades: React.FC = () => {
 
         <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2.5 shrink-0">
           <div className="flex flex-wrap items-center gap-1.5 min-h-[28px]">
-            {dayGrades.map((g) => (
-              <button
-                key={g.id}
-                type="button"
-                onClick={() => deleteGrade(g.id)}
-                title="Удалить оценку"
-                className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 font-mono text-xs font-bold ${getGradeSurfaceClass(
-                  g.value
-                )}`}
-              >
-                <span>{g.value}</span>
-                <X className="h-3 w-3 opacity-70" />
-              </button>
-            ))}
+            {dayGrades.map((g) => {
+              const excluded = isGradeExcludedFromBalance(g, subj);
+              return (
+                <div
+                  key={g.id}
+                  className={`inline-flex items-center rounded border font-mono text-xs font-bold overflow-hidden ${getGradeSurfaceClass(
+                    g.value
+                  )}`}
+                >
+                  <span className="px-1.5 py-0.5">{g.value}</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateGrade(g.id, {
+                        excludeFromBalance: getNextGradeExcludeFlag(g, subj),
+                      })
+                    }
+                    title={
+                      excluded
+                        ? 'Не учитывается в балансе (нажми, чтобы учитывать)'
+                        : 'Учитывается в балансе (нажми, чтобы исключить)'
+                    }
+                    className={`border-l border-current/20 px-1 py-0.5 text-[10px] transition-colors ${
+                      excluded
+                        ? 'opacity-45 line-through hover:opacity-80'
+                        : 'bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/35'
+                    }`}
+                  >
+                    ₽
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => deleteGrade(g.id)}
+                    title="Удалить оценку"
+                    className="border-l border-current/20 px-1 py-0.5 opacity-70 hover:opacity-100 hover:bg-rose-500/20"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
+              );
+            })}
             {dayAtt && (
               <button
                 type="button"
@@ -251,6 +295,10 @@ export const AdminGrades: React.FC = () => {
                     quarter: dayQuarter,
                     date: dayDate,
                     comment: dayComment.trim() || undefined,
+                    excludeFromBalance:
+                      dayBalanceMode === 'auto'
+                        ? undefined
+                        : dayBalanceMode === 'exclude',
                   })
                 }
                 className={`h-8 w-8 rounded border font-mono text-xs font-bold transition-all hover:brightness-125 ${getGradeSurfaceClass(
@@ -409,13 +457,39 @@ export const AdminGrades: React.FC = () => {
               </div>
             </div>
 
-            <input
-              type="text"
-              value={dayComment}
-              onChange={(e) => setDayComment(e.target.value)}
-              placeholder="Комментарий к оценкам за этот день (необязательно)"
-              className="w-full rounded-lg border border-slate-800 bg-[#0B0F17] px-3 py-2 text-xs text-slate-100 placeholder:text-slate-600 focus:border-indigo-500 focus:outline-none"
-            />
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              <input
+                type="text"
+                value={dayComment}
+                onChange={(e) => setDayComment(e.target.value)}
+                placeholder="Комментарий к оценкам за этот день (необязательно)"
+                className="flex-1 rounded-lg border border-slate-800 bg-[#0B0F17] px-3 py-2 text-xs text-slate-100 placeholder:text-slate-600 focus:border-indigo-500 focus:outline-none"
+              />
+              <div className="flex items-center gap-1 rounded-lg border border-slate-800 bg-[#0B0F17] p-1 shrink-0">
+                {(
+                  [
+                    { id: 'auto', label: '₽ По предмету' },
+                    { id: 'include', label: '+ В баланс' },
+                    { id: 'exclude', label: '− Без опл.' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setDayBalanceMode(opt.id)}
+                    className={`rounded px-2.5 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                      dayBalanceMode === opt.id
+                        ? opt.id === 'exclude'
+                          ? 'bg-slate-700 text-slate-100'
+                          : 'bg-emerald-600 text-white'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
 
           {/* Scheduled Lessons for Selected Day */}
@@ -579,6 +653,25 @@ export const AdminGrades: React.FC = () => {
                 </div>
               </div>
 
+              <label className="flex items-center justify-between gap-3 rounded-lg border border-slate-800 bg-[#0B0F17] px-3 py-2.5 cursor-pointer hover:border-slate-700 transition-colors">
+                <div>
+                  <div className="text-xs font-medium text-slate-200">
+                    Учитывать эту оценку в балансе (₽)
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    {isSubjectExcludedFromBalance(activeSubject)
+                      ? 'По умолчанию предмет без оплаты, но можно включить конкретную оценку'
+                      : 'По умолчанию предмет оплачивается, при желании оценку можно исключить'}
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={formCountInBalance}
+                  onChange={(e) => setFormCountInBalance(e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-700 bg-[#111827] text-emerald-500 focus:ring-emerald-500"
+                />
+              </label>
+
               <button
                 type="submit"
                 className="w-full inline-flex items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-indigo-500 transition-colors"
@@ -676,6 +769,7 @@ export const AdminGrades: React.FC = () => {
                   {filteredGrades.map((g) => {
                     const subj = getSubjectById(g.subjectId);
                     const wt = state.settings.workTypes.find((w) => w.id === g.workTypeId);
+                    const excluded = isGradeExcludedFromBalance(g, subj);
                     return (
                       <div
                         key={g.id}
@@ -700,15 +794,37 @@ export const AdminGrades: React.FC = () => {
                             </div>
                           </div>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => deleteGrade(g.id)}
-                          className="rounded-md p-2 text-slate-500 hover:bg-rose-500/15 hover:text-rose-400 transition-colors shrink-0"
-                          title="Удалить оценку"
-                          aria-label="Удалить оценку"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateGrade(g.id, {
+                                excludeFromBalance: getNextGradeExcludeFlag(g, subj),
+                              })
+                            }
+                            title={
+                              excluded
+                                ? 'Нажми, чтобы учитывать эту оценку в балансе'
+                                : 'Нажми, чтобы не учитывать эту оценку в балансе'
+                            }
+                            className={`rounded-md border px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                              excluded
+                                ? 'border-slate-700 bg-[#0B0F17] text-slate-400 hover:border-emerald-500/50 hover:text-emerald-300'
+                                : 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
+                            }`}
+                          >
+                            {excluded ? 'Не учит.' : 'В балансе'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => deleteGrade(g.id)}
+                            className="rounded-md p-2 text-slate-500 hover:bg-rose-500/15 hover:text-rose-400 transition-colors shrink-0"
+                            title="Удалить оценку"
+                            aria-label="Удалить оценку"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
                       </div>
                     );
                   })}

@@ -18,8 +18,11 @@ import {
   formatDateRu,
   formatShortDate,
   getDayOfWeekFromIso,
+  getNextGradeExcludeFlag,
   getTodayIsoDate,
   getWeekdayShort,
+  isGradeExcludedFromBalance,
+  isSubjectExcludedFromBalance,
 } from '../utils/gradeMath';
 import { GradeTile, getGradeSurfaceClass, getGradeTextClass } from './GradeBadge';
 
@@ -43,7 +46,7 @@ export const WhatIfModal: React.FC<WhatIfModalProps> = ({
   initialTab = 'days',
   onClose,
 }) => {
-  const { state, addGrade, deleteGrade, setAttendance } = useDiary();
+  const { state, addGrade, updateGrade, deleteGrade, setAttendance } = useDiary();
   const [activeTab, setActiveTab] = useState<'days' | 'whatif'>(initialTab);
   const [modalQuarter, setModalQuarter] = useState<Quarter>(quarter);
 
@@ -63,6 +66,13 @@ export const WhatIfModal: React.FC<WhatIfModalProps> = ({
   const [customDate, setCustomDate] = useState<string>(getTodayIsoDate());
   const [showAddDate, setShowAddDate] = useState(false);
   const [dayComment, setDayComment] = useState('');
+  const [countInBalance, setCountInBalance] = useState<boolean>(
+    () => !isSubjectExcludedFromBalance(subject)
+  );
+
+  useEffect(() => {
+    setCountInBalance(!isSubjectExcludedFromBalance(subject));
+  }, [subject.id, subject.excludeFromBalance, subject.name]);
 
   // What-if tab state
   const [hypotheticals, setHypotheticals] = useState<HypotheticalGrade[]>([]);
@@ -186,6 +196,7 @@ export const WhatIfModal: React.FC<WhatIfModalProps> = ({
   };
 
   const handleQuickAddGrade = (dateIso: string, val: GradeValue) => {
+    const subjectDefaultCount = !isSubjectExcludedFromBalance(subject);
     addGrade({
       subjectId: subject.id,
       value: val,
@@ -194,6 +205,8 @@ export const WhatIfModal: React.FC<WhatIfModalProps> = ({
       quarter: modalQuarter,
       date: dateIso,
       comment: dayComment.trim() || undefined,
+      excludeFromBalance:
+        countInBalance === subjectDefaultCount ? undefined : !countInBalance,
     });
   };
 
@@ -416,13 +429,26 @@ export const WhatIfModal: React.FC<WhatIfModalProps> = ({
                   </div>
                 </div>
 
-                <input
-                  type="text"
-                  value={dayComment}
-                  onChange={(e) => setDayComment(e.target.value)}
-                  placeholder="Комментарий к выставляемым оценкам (необязательно)"
-                  className="w-full rounded-md border border-slate-800 bg-[#111827] px-3 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
-                />
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    value={dayComment}
+                    onChange={(e) => setDayComment(e.target.value)}
+                    placeholder="Комментарий к выставляемым оценкам (необязательно)"
+                    className="flex-1 rounded-md border border-slate-800 bg-[#111827] px-3 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setCountInBalance((v) => !v)}
+                    className={`rounded-md border px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                      countInBalance
+                        ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
+                        : 'border-slate-700 bg-[#111827] text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {countInBalance ? '₽ Учитывать в балансе' : '₽ Не учитывать в балансе'}
+                  </button>
+                </div>
               </div>
 
               {/* All Days List for This Subject */}
@@ -494,21 +520,51 @@ export const WhatIfModal: React.FC<WhatIfModalProps> = ({
                               const wt = state.settings.workTypes.find(
                                 (w) => w.id === g.workTypeId
                               );
+                              const excluded = isGradeExcludedFromBalance(g, subject);
                               return (
-                                <button
+                                <div
                                   key={g.id}
-                                  type="button"
-                                  onClick={() => deleteGrade(g.id)}
-                                  title={`${wt?.label || 'Работа'}${
-                                    g.comment ? ` (${g.comment})` : ''
-                                  } — нажми, чтобы удалить`}
-                                  className={`group relative inline-flex items-center gap-1 rounded border px-2 py-0.5 font-mono text-xs font-bold transition-colors ${getGradeSurfaceClass(
+                                  className={`inline-flex items-center rounded border font-mono text-xs font-bold overflow-hidden ${getGradeSurfaceClass(
                                     g.value
                                   )}`}
                                 >
-                                  <span>{g.value}</span>
-                                  <X className="h-3 w-3 opacity-60 group-hover:opacity-100" />
-                                </button>
+                                  <span
+                                    className="px-1.5 py-0.5"
+                                    title={`${wt?.label || 'Работа'}${
+                                      g.comment ? ` (${g.comment})` : ''
+                                    }`}
+                                  >
+                                    {g.value}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      updateGrade(g.id, {
+                                        excludeFromBalance: getNextGradeExcludeFlag(g, subject),
+                                      })
+                                    }
+                                    title={
+                                      excluded
+                                        ? 'Не учитывается в балансе (нажми, чтобы учитывать)'
+                                        : 'Учитывается в балансе (нажми, чтобы исключить)'
+                                    }
+                                    className={`border-l border-current/20 px-1 py-0.5 text-[10px] transition-colors ${
+                                      excluded
+                                        ? 'opacity-45 line-through hover:opacity-80'
+                                        : 'bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/35'
+                                    }`}
+                                  >
+                                    ₽
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => deleteGrade(g.id)}
+                                    title="Удалить оценку"
+                                    className="border-l border-current/20 px-1 py-0.5 opacity-65 hover:opacity-100 hover:bg-rose-500/20"
+                                  >
+                                    <X className="h-3 w-3" />
+                                  </button>
+                                </div>
                               );
                             })}
 
@@ -788,6 +844,7 @@ export const WhatIfModal: React.FC<WhatIfModalProps> = ({
                   <div className="divide-y divide-slate-800/80 rounded-lg border border-slate-800 bg-[#0B0F17]">
                     {realGrades.map((g) => {
                       const wt = state.settings.workTypes.find((w) => w.id === g.workTypeId);
+                      const excluded = isGradeExcludedFromBalance(g, subject);
                       return (
                         <div
                           key={g.id}
@@ -805,6 +862,21 @@ export const WhatIfModal: React.FC<WhatIfModalProps> = ({
                               </div>
                             </div>
                           </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateGrade(g.id, {
+                                excludeFromBalance: getNextGradeExcludeFlag(g, subject),
+                              })
+                            }
+                            className={`rounded-md border px-2 py-1 text-[11px] font-medium transition-colors shrink-0 ${
+                              excluded
+                                ? 'border-slate-700 bg-[#111827] text-slate-400 hover:border-emerald-500/50 hover:text-emerald-300'
+                                : 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
+                            }`}
+                          >
+                            {excluded ? 'Не учит.' : 'В балансе'}
+                          </button>
                         </div>
                       );
                     })}

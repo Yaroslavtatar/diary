@@ -17,8 +17,11 @@ import {
   buildQuarterSchoolDates,
   calculateSubjectStats,
   formatShortDate,
+  getNextGradeExcludeFlag,
   getTodayIsoDate,
   getWeekdayShort,
+  isGradeExcludedFromBalance,
+  isSubjectExcludedFromBalance,
 } from '../utils/gradeMath';
 import { getGradeSurfaceClass, getGradeTextClass } from './GradeBadge';
 import { WhatIfModal } from './WhatIfModal';
@@ -68,6 +71,7 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
     state,
     selectedQuarter,
     addGrade,
+    updateGrade,
     deleteGrade,
     setAttendance,
     commitCellInput,
@@ -101,6 +105,7 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
   );
   const [cellComment, setCellComment] = useState<string>('');
   const [cellHomework, setCellHomework] = useState<string>('');
+  const [cellCountInBalance, setCellCountInBalance] = useState<boolean>(true);
 
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const todayColRef = useRef<HTMLTableCellElement | null>(null);
@@ -184,6 +189,8 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
 
   const startEditingCell = (subjectId: string, date: string) => {
     setActiveCell({ subjectId, date });
+    const subj = state.subjects.find((s) => s.id === subjectId);
+    setCellCountInBalance(!isSubjectExcludedFromBalance(subj));
     if (!editable) return;
     setEditingCell({ subjectId, date });
     setCellDraft(getCellDisplayText(subjectId, date));
@@ -311,6 +318,8 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
 
   const handleQuickAddGrade = (val: GradeValue) => {
     if (!activeCell) return;
+    const subj = state.subjects.find((s) => s.id === activeCell.subjectId);
+    const subjectDefaultCount = !isSubjectExcludedFromBalance(subj);
     addGrade({
       subjectId: activeCell.subjectId,
       value: val,
@@ -319,6 +328,8 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
       quarter: selectedQuarter,
       date: activeCell.date,
       comment: cellComment.trim() || undefined,
+      excludeFromBalance:
+        cellCountInBalance === subjectDefaultCount ? undefined : !cellCountInBalance,
     });
     setCellComment('');
   };
@@ -977,6 +988,7 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
                 <div className="space-y-2">
                   {activeCellGrades.map((g) => {
                     const wt = state.settings.workTypes.find((w) => w.id === g.workTypeId);
+                    const excluded = isGradeExcludedFromBalance(g, activeCellSubject);
                     return (
                       <div
                         key={g.id}
@@ -1001,16 +1013,41 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
                             )}
                           </div>
                         </div>
-                        {editable && (
+                        <div className="flex items-center gap-1.5 shrink-0">
                           <button
                             type="button"
-                            onClick={() => deleteGrade(g.id)}
-                            className="rounded p-1 text-slate-500 hover:bg-rose-500/15 hover:text-rose-400"
-                            title="Удалить оценку"
+                            onClick={() =>
+                              updateGrade(g.id, {
+                                excludeFromBalance: getNextGradeExcludeFlag(
+                                  g,
+                                  activeCellSubject
+                                ),
+                              })
+                            }
+                            title={
+                              excluded
+                                ? 'Нажми, чтобы учитывать эту оценку в балансе'
+                                : 'Нажми, чтобы не учитывать эту оценку в балансе'
+                            }
+                            className={`rounded border px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                              excluded
+                                ? 'border-slate-700 bg-[#111827] text-slate-400 hover:border-emerald-500/50 hover:text-emerald-300'
+                                : 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
+                            }`}
                           >
-                            <Trash2 className="h-3.5 w-3.5" />
+                            {excluded ? 'Не учит.' : 'В балансе'}
                           </button>
-                        )}
+                          {editable && (
+                            <button
+                              type="button"
+                              onClick={() => deleteGrade(g.id)}
+                              className="rounded p-1 text-slate-500 hover:bg-rose-500/15 hover:text-rose-400"
+                              title="Удалить оценку"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
                       </div>
                     );
                   })}
@@ -1080,44 +1117,58 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
                   ))}
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-xs text-slate-400 mr-1">Быстрый клик:</span>
-                  {([5, 4, 3, 2] as GradeValue[]).map((val) => (
-                    <button
-                      key={val}
-                      type="button"
-                      onClick={() => handleQuickAddGrade(val)}
-                      className={`h-10 w-12 rounded-lg border font-mono text-base font-bold transition-transform hover:scale-105 ${getGradeSurfaceClass(
-                        val
-                      )}`}
-                    >
-                      {val}
-                    </button>
-                  ))}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs text-slate-400 mr-1">Быстрый клик:</span>
+                    {([5, 4, 3, 2] as GradeValue[]).map((val) => (
+                      <button
+                        key={val}
+                        type="button"
+                        onClick={() => handleQuickAddGrade(val)}
+                        className={`h-10 w-12 rounded-lg border font-mono text-base font-bold transition-transform hover:scale-105 ${getGradeSurfaceClass(
+                          val
+                        )}`}
+                      >
+                        {val}
+                      </button>
+                    ))}
 
-                  <span className="mx-1 text-slate-700">|</span>
+                    <span className="mx-1 text-slate-700">|</span>
 
-                  {(['Н', 'У', 'Б'] as AttendanceMark[]).map((mark) => (
-                    <button
-                      key={mark}
-                      type="button"
-                      onClick={() =>
-                        setAttendance(
-                          activeCell.subjectId,
-                          activeCell.date,
-                          selectedQuarter,
-                          activeCellAttendance?.mark === mark ? null : mark
-                        )
-                      }
-                      className={`h-10 w-10 rounded-lg border font-mono text-sm font-semibold transition-colors ${
-                        activeCellAttendance?.mark === mark
-                          ? 'border-amber-500 bg-amber-500/20 text-amber-300'
-                          : 'border-slate-700 bg-[#0B0F17] text-slate-300 hover:bg-slate-800'
-                      }`}
-                    >
-                      {mark}
-                    </button>
-                  ))}
+                    {(['Н', 'У', 'Б'] as AttendanceMark[]).map((mark) => (
+                      <button
+                        key={mark}
+                        type="button"
+                        onClick={() =>
+                          setAttendance(
+                            activeCell.subjectId,
+                            activeCell.date,
+                            selectedQuarter,
+                            activeCellAttendance?.mark === mark ? null : mark
+                          )
+                        }
+                        className={`h-10 w-10 rounded-lg border font-mono text-sm font-semibold transition-colors ${
+                          activeCellAttendance?.mark === mark
+                            ? 'border-amber-500 bg-amber-500/20 text-amber-300'
+                            : 'border-slate-700 bg-[#0B0F17] text-slate-300 hover:bg-slate-800'
+                        }`}
+                      >
+                        {mark}
+                      </button>
+                    ))}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setCellCountInBalance((v) => !v)}
+                    className={`rounded-lg border px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap ${
+                      cellCountInBalance
+                        ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
+                        : 'border-slate-700 bg-[#0B0F17] text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {cellCountInBalance ? '₽ В балансе' : '₽ Без оплаты'}
+                  </button>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">

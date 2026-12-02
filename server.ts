@@ -80,7 +80,8 @@ db.exec(`
     weight REAL NOT NULL,
     quarter INTEGER NOT NULL,
     date TEXT NOT NULL,
-    comment TEXT
+    comment TEXT,
+    exclude_from_balance INTEGER
   );
 
   CREATE TABLE IF NOT EXISTS homework (
@@ -124,6 +125,13 @@ const subjectCols = db
   .all() as Array<{ name: string }>;
 if (!subjectCols.some((c) => c.name === 'exclude_from_balance')) {
   db.exec('ALTER TABLE subjects ADD COLUMN exclude_from_balance INTEGER');
+}
+
+const gradeCols = db
+  .prepare('PRAGMA table_info(grades)')
+  .all() as Array<{ name: string }>;
+if (!gradeCols.some((c) => c.name === 'exclude_from_balance')) {
+  db.exec('ALTER TABLE grades ADD COLUMN exclude_from_balance INTEGER');
 }
 
 const DEFAULT_PRICE_PASS_SALT = 'a245597f382739897feb79a2b46db6cd';
@@ -459,6 +467,9 @@ function validateDiaryState(input: unknown): DiaryState | null {
       quarter: obj.quarter,
       date: obj.date,
       comment: isSafeString(obj.comment, 300) && obj.comment ? obj.comment : undefined,
+      ...(typeof obj.excludeFromBalance === 'boolean'
+        ? { excludeFromBalance: obj.excludeFromBalance }
+        : {}),
     });
   }
 
@@ -600,8 +611,8 @@ const writeFullState = db.transaction((diary: DiaryState) => {
 
   db.prepare('DELETE FROM grades').run();
   const insertGrade = db.prepare(
-    `INSERT INTO grades (id, sort_order, subject_id, value, work_type_id, weight, quarter, date, comment)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO grades (id, sort_order, subject_id, value, work_type_id, weight, quarter, date, comment, exclude_from_balance)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   );
   diary.grades.forEach((g, idx) => {
     insertGrade.run(
@@ -613,7 +624,8 @@ const writeFullState = db.transaction((diary: DiaryState) => {
       g.weight,
       g.quarter,
       g.date,
-      g.comment ?? null
+      g.comment ?? null,
+      g.excludeFromBalance === true ? 1 : g.excludeFromBalance === false ? 0 : null
     );
   });
 
@@ -744,6 +756,9 @@ function readFullState(): DiaryState {
       quarter: Number(r.quarter) as Quarter,
       date: String(r.date),
       comment: r.comment ? String(r.comment) : undefined,
+      ...(r.exclude_from_balance !== null && r.exclude_from_balance !== undefined
+        ? { excludeFromBalance: Number(r.exclude_from_balance) === 1 }
+        : {}),
     })),
     homework: hwRows.map((r) => ({
       id: String(r.id),
