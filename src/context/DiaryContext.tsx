@@ -32,10 +32,13 @@ interface DiaryContextValue {
   mode: AppMode;
   activeTab: ActiveTab;
   selectedQuarter: Quarter;
+  isFullscreen: boolean;
   toasts: ToastMessage[];
   setMode: (mode: AppMode) => void;
   setActiveTab: (tab: ActiveTab) => void;
   setSelectedQuarter: (q: Quarter) => void;
+  setFullscreen: (value: boolean) => void;
+  toggleFullscreen: () => void;
   notify: (text: string, tone?: ToastMessage['tone']) => void;
   dismissToast: (id: string) => void;
 
@@ -185,7 +188,11 @@ export const DiaryProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [selectedQuarter, setSelectedQuarter] = useState<Quarter>(
     () => loadInitialState().settings.activeQuarter
   );
+  const [isFullscreen, setFullscreen] = useState<boolean>(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const toggleFullscreen = useCallback(() => {
+    setFullscreen((prev) => !prev);
+  }, []);
   const [priceAuthToken, setPriceAuthToken] = useState<string | null>(null);
   const hasLoadedFromServerRef = useRef(false);
   const saveTimerRef = useRef<number | null>(null);
@@ -927,10 +934,13 @@ export const DiaryProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         mode,
         activeTab,
         selectedQuarter,
+        isFullscreen,
         toasts,
         setMode,
         setActiveTab,
         setSelectedQuarter,
+        setFullscreen,
+        toggleFullscreen,
         notify,
         dismissToast,
         addGrade,

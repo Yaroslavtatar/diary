@@ -473,7 +473,7 @@ export const AdminGrades: React.FC = () => {
                   [
                     { id: 'auto', label: 'По предмету' },
                     { id: 'include', label: 'В баланс' },
-                    { id: 'exclude', label: 'Не в баланс' },
+                    { id: 'exclude', label: 'Не учитывать' },
                   ] as const
                 ).map((opt) => (
                   <button
@@ -483,7 +483,7 @@ export const AdminGrades: React.FC = () => {
                     className={`rounded px-2.5 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
                       dayBalanceMode === opt.id
                         ? opt.id === 'exclude'
-                          ? 'bg-slate-700 text-slate-100'
+                          ? 'bg-amber-600/90 text-white'
                           : 'bg-emerald-600 text-white'
                         : 'text-slate-400 hover:text-slate-200'
                     }`}

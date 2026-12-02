@@ -406,7 +406,7 @@ export const StudentBalance: React.FC = () => {
                     { id: 'in', label: `В баланс (${paidScopedGrades.length})` },
                     {
                       id: 'out',
-                      label: `Не в баланс (${scopedGrades.length - paidScopedGrades.length})`,
+                      label: `Не учитывать (${scopedGrades.length - paidScopedGrades.length})`,
                     },
                   ] as const
                 ).map((tab) => (
@@ -426,7 +426,7 @@ export const StudentBalance: React.FC = () => {
               </div>
             </div>
             <p className="text-[11px] text-slate-500">
-              Переключай для каждой оценки отдельно — «В баланс» или «Не в баланс»
+              Переключай для каждой оценки отдельно — «В баланс» или «Не учитывать»
             </p>
           </div>
 

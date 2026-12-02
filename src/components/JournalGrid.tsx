@@ -5,8 +5,11 @@ import {
   CheckSquare,
   ChevronLeft,
   ChevronRight,
+  Columns3,
   Download,
   Home,
+  Maximize2,
+  Minimize2,
   Plus,
   Trash2,
   X,
@@ -71,6 +74,9 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
   const {
     state,
     selectedQuarter,
+    isFullscreen,
+    setFullscreen,
+    toggleFullscreen,
     addGrade,
     updateGrade,
     deleteGrade,
@@ -84,6 +90,8 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
   } = useDiary();
 
   const [onlySummary, setOnlySummary] = useState(false);
+  const [fitToScreen, setFitToScreen] = useState(false);
+  const [balanceOverride, setBalanceOverride] = useState<'auto' | 'include' | 'exclude'>('auto');
   const [extraDates, setExtraDates] = useState<string[]>([]);
   const [newDateInput, setNewDateInput] = useState<string>(getTodayIsoDate());
   const [showAddDate, setShowAddDate] = useState(false);
@@ -188,10 +196,26 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
     return [...grades, ...(att ? [att.mark] : [])].join(' ');
   };
 
+  const resolveCellBalanceDefault = (subj: Subject | undefined) => {
+    if (balanceOverride === 'include') return true;
+    if (balanceOverride === 'exclude') return false;
+    return !isSubjectExcludedFromBalance(subj);
+  };
+
+  const handleChangeBalanceOverride = (next: 'auto' | 'include' | 'exclude') => {
+    setBalanceOverride(next);
+    if (activeCell) {
+      const subj = state.subjects.find((s) => s.id === activeCell.subjectId);
+      if (next === 'include') setCellCountInBalance(true);
+      else if (next === 'exclude') setCellCountInBalance(false);
+      else setCellCountInBalance(!isSubjectExcludedFromBalance(subj));
+    }
+  };
+
   const startEditingCell = (subjectId: string, date: string) => {
     setActiveCell({ subjectId, date });
     const subj = state.subjects.find((s) => s.id === subjectId);
-    setCellCountInBalance(!isSubjectExcludedFromBalance(subj));
+    setCellCountInBalance(resolveCellBalanceDefault(subj));
     if (!editable) return;
     setEditingCell({ subjectId, date });
     setCellDraft(getCellDisplayText(subjectId, date));
@@ -202,9 +226,10 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
     const subj = state.subjects.find((s) => s.id === cell.subjectId);
     const isSameCell =
       activeCell?.subjectId === cell.subjectId && activeCell?.date === cell.date;
-    const defaultExcludeFromBalance = isSameCell
-      ? resolveExcludeFromBalance(cellCountInBalance, subj)
-      : undefined;
+    const desiredInBalance = isSameCell
+      ? cellCountInBalance
+      : resolveCellBalanceDefault(subj);
+    const defaultExcludeFromBalance = resolveExcludeFromBalance(desiredInBalance, subj);
 
     commitCellInput({
       subjectId: cell.subjectId,
@@ -232,15 +257,17 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
       return;
     }
 
-    const nextSubjectId = state.subjects[nextRow].id;
+    const nextSubject = state.subjects[nextRow];
+    const nextSubjectId = nextSubject.id;
     const nextDate = dateColumns[nextCol];
     setActiveCell({ subjectId: nextSubjectId, date: nextDate });
+    setCellCountInBalance(resolveCellBalanceDefault(nextSubject));
     setEditingCell({ subjectId: nextSubjectId, date: nextDate });
     setCellDraft(getCellDisplayText(nextSubjectId, nextDate));
 
     const container = scrollContainerRef.current;
     const targetCol = container?.querySelector<HTMLElement>(`[data-date-col="${nextDate}"]`);
-    if (container && targetCol) {
+    if (container && targetCol && !fitToScreen) {
       const left = targetCol.offsetLeft;
       const right = left + targetCol.offsetWidth;
       if (left < container.scrollLeft) {
@@ -465,15 +492,15 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
   }
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       {/* Top Journal Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-[#111827] px-4 py-3">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <h2 className="text-base font-semibold text-indigo-300">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-slate-800 bg-[#111827] px-3.5 py-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="text-sm sm:text-base font-semibold text-indigo-300 whitespace-nowrap">
             Журнал · {state.settings.quarters[selectedQuarter].label}
           </h2>
 
-          {!onlySummary && (
+          {!onlySummary && !fitToScreen && (
             <div className="flex items-center gap-1 rounded-lg border border-slate-700/80 bg-[#0B0F17] p-0.5">
               <button
                 type="button"
@@ -511,7 +538,7 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
                 <button
                   type="button"
                   onClick={() => setShowAddDate((v) => !v)}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-[#0B0F17] px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-indigo-500 transition-colors whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-[#0B0F17] px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:border-indigo-500 transition-colors whitespace-nowrap"
                 >
                   <CalendarPlus className="h-3.5 w-3.5 text-indigo-400" />
                   Дата
@@ -543,7 +570,7 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
                 <select
                   value={cellWorkTypeId}
                   onChange={(e) => handleSelectCellWorkType(e.target.value)}
-                  className="rounded-lg border border-slate-700 bg-[#0B0F17] px-2.5 py-1.5 text-xs text-slate-200 focus:border-indigo-500 focus:outline-none"
+                  className="rounded-lg border border-slate-700 bg-[#0B0F17] px-2 py-1.5 text-xs text-slate-200 focus:border-indigo-500 focus:outline-none"
                 >
                   {state.settings.workTypes.map((wt) => (
                     <option key={wt.id} value={wt.id}>
@@ -552,15 +579,90 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
                   ))}
                 </select>
               </div>
+
+              {/* Persistent toolbar balance control (for keyboard & click entry) */}
+              <div
+                className="flex items-center gap-0.5 rounded-lg border border-slate-700 bg-[#0B0F17] p-0.5"
+                title="Режим учёта в балансе при вводе оценок в таблицу"
+              >
+                {(
+                  [
+                    { id: 'auto', label: 'По предм.' },
+                    { id: 'include', label: 'В баланс' },
+                    { id: 'exclude', label: 'Не учитывать' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => handleChangeBalanceOverride(opt.id)}
+                    className={`rounded px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                      balanceOverride === opt.id
+                        ? opt.id === 'exclude'
+                          ? 'bg-amber-600/90 text-white'
+                          : opt.id === 'include'
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-slate-700 text-slate-100'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
             </>
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {!onlySummary && (
+            <button
+              type="button"
+              onClick={() => {
+                const nextFit = !fitToScreen;
+                setFitToScreen(nextFit);
+                if (nextFit && !isFullscreen) {
+                  setFullscreen(true);
+                }
+              }}
+              title="Уместить все дни четверти в одну ширину экрана без прокрутки"
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+                fitToScreen
+                  ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-200'
+                  : 'border-slate-700 bg-[#0B0F17] text-slate-200 hover:bg-slate-800'
+              }`}
+            >
+              <Columns3 className="h-3.5 w-3.5" />
+              Вместить таблицу
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={toggleFullscreen}
+            title={
+              isFullscreen
+                ? 'Вернуть обычный вид с боковым меню'
+                : 'Развернуть таблицу и меню на весь экран'
+            }
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+              isFullscreen
+                ? 'border-indigo-500/60 bg-indigo-500/15 text-indigo-200'
+                : 'border-slate-700 bg-[#0B0F17] text-slate-200 hover:bg-slate-800'
+            }`}
+          >
+            {isFullscreen ? (
+              <Minimize2 className="h-3.5 w-3.5" />
+            ) : (
+              <Maximize2 className="h-3.5 w-3.5" />
+            )}
+            {isFullscreen ? 'Обычный вид' : 'Весь экран'}
+          </button>
+
           <button
             type="button"
             onClick={handleExportCsv}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-[#0B0F17] px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800 transition-colors whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-[#0B0F17] px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800 transition-colors whitespace-nowrap"
           >
             <Download className="h-3.5 w-3.5 text-slate-400" />
             CSV
@@ -569,7 +671,7 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
           <button
             type="button"
             onClick={() => setOnlySummary((v) => !v)}
-            className={`inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap ${
               onlySummary
                 ? 'border-indigo-500 bg-indigo-500/15 text-indigo-200'
                 : 'border-slate-700 bg-[#0B0F17] text-slate-300 hover:bg-slate-800'
@@ -590,14 +692,13 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
       </div>
 
       {/* Keyboard Entry Hint for Admin */}
-      {editable && !onlySummary && (
+      {editable && !onlySummary && !fitToScreen && (
         <div className="text-xs text-slate-400 px-1">
           Кликни по любой ячейке и вводи оценки с клавиатуры: <span className="font-mono text-slate-200">5</span>,{' '}
           <span className="font-mono text-slate-200">4</span>, <span className="font-mono text-slate-200">3</span>,{' '}
           <span className="font-mono text-slate-200">2</span>,{' '}
-          <span className="font-mono text-slate-200">н / у / б</span> (через пробел, если несколько за урок). Переход:{' '}
-          <span className="font-mono text-slate-300">Enter / Tab / Стрелки</span>, очистить —{' '}
-          <span className="font-mono text-slate-300">Backspace</span>.
+          <span className="font-mono text-slate-200">н / у / б</span>. Переключатель{' '}
+          <span className="text-amber-300">«Не учитывать»</span> сверху или в деталях ячейки убирает оценку из баланса.
         </div>
       )}
 
@@ -606,18 +707,28 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
         {/* LEFT PANE: Fixed Subjects Column */}
         <div
           className={`shrink-0 border-r border-slate-800 bg-[#111827] ${
-            onlySummary ? 'flex-1 min-w-[160px]' : 'w-[120px] sm:w-[180px]'
+            onlySummary
+              ? 'flex-1 min-w-[160px]'
+              : fitToScreen
+                ? 'w-[100px] sm:w-[136px]'
+                : 'w-[120px] sm:w-[180px]'
           }`}
         >
           <table className="w-full table-fixed border-collapse text-left">
             <thead>
               <tr className="border-b border-slate-800 bg-[#0E1420] text-xs font-medium text-slate-300">
                 <th className="p-0 align-middle">
-                  <div className="h-[71px] px-3 sm:px-4 flex flex-col justify-center">
+                  <div
+                    className={`${
+                      fitToScreen ? 'h-[63px] px-2.5' : 'h-[71px] px-3 sm:px-4'
+                    } flex flex-col justify-center`}
+                  >
                     <div className="text-xs font-semibold text-slate-200 truncate">Предмет</div>
-                    <div className="text-[11px] font-normal text-slate-500 mt-0.5 truncate hidden sm:block">
-                      {editable ? 'Ввод с клавиатуры' : 'Клик = прогноз'}
-                    </div>
+                    {!fitToScreen && (
+                      <div className="text-[11px] font-normal text-slate-500 mt-0.5 truncate hidden sm:block">
+                        {editable ? 'Ввод с клавиатуры' : 'Клик = прогноз'}
+                      </div>
+                    )}
                   </div>
                 </th>
               </tr>
@@ -626,18 +737,28 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
               {state.subjects.map((subj) => (
                 <tr key={subj.id} className="hover:bg-slate-800/20">
                   <td className="p-0">
-                    <div className="h-[42px] px-3 sm:px-4 flex items-center">
+                    <div
+                      className={`${
+                        fitToScreen ? 'h-[34px] px-2' : 'h-[42px] px-3 sm:px-4'
+                      } flex items-center`}
+                    >
                       <button
                         type="button"
                         onClick={() => openSubjectModal(subj, 'days')}
-                        className="flex items-center gap-2 min-w-0 text-left hover:text-indigo-300 transition-colors"
+                        className="flex items-center gap-1.5 min-w-0 text-left hover:text-indigo-300 transition-colors"
                         title={`${subj.name} — открыть все дни предмета`}
                       >
                         <span
-                          className="h-2.5 w-2.5 rounded-xs shrink-0"
+                          className="h-2 w-2 rounded-xs shrink-0"
                           style={{ backgroundColor: subj.color }}
                         />
-                        <span className="font-medium text-slate-100 truncate">{subj.name}</span>
+                        <span
+                          className={`font-medium text-slate-100 truncate ${
+                            fitToScreen ? 'text-[11px]' : 'text-xs'
+                          }`}
+                        >
+                          {subj.name}
+                        </span>
                       </button>
                     </div>
                   </td>
@@ -647,12 +768,21 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
           </table>
         </div>
 
-        {/* CENTER PANE: Independently Scrollable Date Columns */}
+        {/* CENTER PANE: Date Columns (Scrollable or Fit-to-Screen) */}
         {!onlySummary && (
-          <div ref={scrollContainerRef} className="flex-1 min-w-0 overflow-x-auto bg-[#111827]">
-            <table className="w-max border-collapse text-left">
+          <div
+            ref={scrollContainerRef}
+            className={`flex-1 min-w-0 bg-[#111827] ${
+              fitToScreen ? 'overflow-x-hidden' : 'overflow-x-auto'
+            }`}
+          >
+            <table
+              className={`border-collapse text-left ${
+                fitToScreen ? 'w-full table-fixed' : 'w-max'
+              }`}
+            >
               <thead>
-                {/* Row 1: Date Headers (46px + 1px border = 47px) */}
+                {/* Row 1: Date Headers */}
                 <tr className="border-b border-slate-800 bg-[#0E1420] text-xs font-medium text-slate-300">
                   {dateColumns.map((dateStr) => {
                     const isToday = dateStr === getTodayIsoDate();
@@ -668,54 +798,93 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
                             (w) => w.id === dayGrades[0].workTypeId
                           )?.shortLabel || 'Оц.'
                         : '';
+                    const dayPart = dateStr.slice(8, 10);
+                    const monthPart = dateStr.slice(5, 7);
 
                     return (
                       <th
                         key={dateStr}
                         data-date-col={dateStr}
                         ref={isToday ? todayColRef : undefined}
-                        className={`w-[52px] min-w-[52px] max-w-[52px] border-r border-slate-800/80 p-0 text-center font-normal align-middle ${
+                        title={formatShortDate(dateStr)}
+                        className={`${
+                          fitToScreen
+                            ? 'min-w-0 p-0'
+                            : 'w-[52px] min-w-[52px] max-w-[52px] p-0'
+                        } border-r border-slate-800/80 text-center font-normal align-middle ${
                           isToday ? 'bg-indigo-500/12' : ''
                         }`}
                       >
-                        <div className="h-[46px] px-1 flex flex-col items-center justify-center">
-                          <div
-                            className={`font-mono tabular-nums text-[11px] font-semibold leading-none ${
-                              isToday ? 'text-indigo-300' : 'text-slate-200'
-                            }`}
-                          >
-                            {formatShortDate(dateStr)}
+                        {fitToScreen ? (
+                          <div className="h-[42px] px-0.5 flex flex-col items-center justify-center leading-none">
+                            <span
+                              className={`font-mono tabular-nums text-[10px] font-semibold ${
+                                isToday ? 'text-indigo-300' : 'text-slate-200'
+                              }`}
+                            >
+                              {dayPart}
+                            </span>
+                            <span className="mt-0.5 font-mono tabular-nums text-[9px] text-slate-500">
+                              {monthPart}
+                            </span>
+                            {hasHw && (
+                              <span className="mt-0.5 h-1 w-1 rounded-full bg-indigo-400" />
+                            )}
                           </div>
-                          <div className="mt-1 flex items-center justify-center gap-1 text-slate-500">
-                            <BookOpen className="h-2.5 w-2.5" />
-                            <Home
-                              className={`h-2.5 w-2.5 ${hasHw ? 'text-indigo-400' : 'opacity-40'}`}
-                            />
-                          </div>
-                          {topWorkType && (
-                            <div className="mt-0.5 w-full text-[9px] leading-none text-slate-400 truncate">
-                              {topWorkType}
+                        ) : (
+                          <div className="h-[46px] px-1 flex flex-col items-center justify-center">
+                            <div
+                              className={`font-mono tabular-nums text-[11px] font-semibold leading-none ${
+                                isToday ? 'text-indigo-300' : 'text-slate-200'
+                              }`}
+                            >
+                              {formatShortDate(dateStr)}
                             </div>
-                          )}
-                        </div>
+                            <div className="mt-1 flex items-center justify-center gap-1 text-slate-500">
+                              <BookOpen className="h-2.5 w-2.5" />
+                              <Home
+                                className={`h-2.5 w-2.5 ${hasHw ? 'text-indigo-400' : 'opacity-40'}`}
+                              />
+                            </div>
+                            {topWorkType && (
+                              <div className="mt-0.5 w-full text-[9px] leading-none text-slate-400 truncate">
+                                {topWorkType}
+                              </div>
+                            )}
+                          </div>
+                        )}
                       </th>
                     );
                   })}
                 </tr>
 
-                {/* Row 2: Weekday Subheaders (24px + 1px border = 25px) -> total 72px */}
+                {/* Row 2: Weekday Subheaders */}
                 <tr className="border-b border-slate-800 bg-[#0E1420] text-[11px] font-mono text-slate-400">
                   {dateColumns.map((d) => {
                     const isToday = d === getTodayIsoDate();
                     return (
                       <th
                         key={`sub-${d}`}
-                        className={`w-[52px] min-w-[52px] max-w-[52px] border-r border-slate-800/80 p-0 text-center font-normal text-[10px] align-middle ${
+                        className={`${
+                          fitToScreen
+                            ? 'min-w-0 p-0 text-[9px]'
+                            : 'w-[52px] min-w-[52px] max-w-[52px] p-0 text-[10px]'
+                        } border-r border-slate-800/80 text-center font-normal align-middle ${
                           isToday ? 'text-indigo-300 font-semibold bg-indigo-500/10' : 'text-slate-500'
                         }`}
                       >
-                        <div className="h-[24px] flex items-center justify-center">
-                          {isToday ? 'сег.' : getWeekdayShort(d)}
+                        <div
+                          className={`${
+                            fitToScreen ? 'h-[20px]' : 'h-[24px]'
+                          } flex items-center justify-center truncate`}
+                        >
+                          {isToday
+                            ? fitToScreen
+                              ? 'сг'
+                              : 'сег.'
+                            : fitToScreen
+                              ? getWeekdayShort(d).slice(0, 1)
+                              : getWeekdayShort(d)}
                         </div>
                       </th>
                     );
@@ -749,7 +918,11 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
                           <td
                             key={dateStr}
                             onClick={() => startEditingCell(subj.id, dateStr)}
-                            className={`w-[52px] min-w-[52px] max-w-[52px] border-r border-slate-800/80 p-0 text-center align-middle cursor-pointer transition-colors ${
+                            className={`${
+                              fitToScreen
+                                ? 'min-w-0 p-0'
+                                : 'w-[52px] min-w-[52px] max-w-[52px] p-0'
+                            } border-r border-slate-800/80 text-center align-middle cursor-pointer transition-colors ${
                               isEditing
                                 ? 'bg-indigo-500/25 ring-2 ring-inset ring-indigo-500'
                                 : isSelected
@@ -771,10 +944,16 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
                                   setEditingCell(null);
                                 }}
                                 placeholder="5"
-                                className="w-full h-[42px] bg-transparent px-1 text-center font-mono tabular-nums text-sm font-bold text-white focus:outline-none placeholder:text-slate-600"
+                                className={`w-full ${
+                                  fitToScreen ? 'h-[34px] text-xs px-0' : 'h-[42px] text-sm px-1'
+                                } bg-transparent text-center font-mono tabular-nums font-bold text-white focus:outline-none placeholder:text-slate-600`}
                               />
                             ) : (
-                              <div className="h-[42px] flex flex-wrap items-center justify-center gap-0.5 px-0.5 overflow-hidden">
+                              <div
+                                className={`${
+                                  fitToScreen ? 'h-[34px] px-0 gap-0' : 'h-[42px] px-0.5 gap-0.5'
+                                } flex flex-wrap items-center justify-center overflow-hidden`}
+                              >
                                 {cellGrades.map((g) => {
                                   const inBalance = isGradeInBalance(g, subj);
                                   const hasManualOverride =
@@ -782,18 +961,18 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
                                   return (
                                     <span
                                       key={g.id}
-                                      className={`relative font-mono tabular-nums text-sm font-bold leading-none ${getGradeTextClass(
-                                        g.value
-                                      )}`}
+                                      className={`relative font-mono tabular-nums font-bold leading-none ${
+                                        fitToScreen ? 'text-xs' : 'text-sm'
+                                      } ${getGradeTextClass(g.value)}`}
                                       title={`${g.comment ? `${g.comment} · ` : ''}${
-                                        inBalance ? 'В балансе' : 'Не в балансе'
+                                        inBalance ? 'В балансе' : 'Не учитывается в балансе'
                                       }`}
                                     >
                                       {g.value}
-                                      {hasManualOverride && (
+                                      {hasManualOverride && !fitToScreen && (
                                         <span
                                           className={`inline-block ml-0.5 align-top h-1.5 w-1.5 rounded-full ${
-                                            inBalance ? 'bg-emerald-400' : 'bg-slate-500'
+                                            inBalance ? 'bg-emerald-400' : 'bg-amber-400'
                                           }`}
                                         />
                                       )}
@@ -802,7 +981,9 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
                                 })}
                                 {cellAtt && (
                                   <span
-                                    className={`font-mono text-xs font-semibold leading-none ${
+                                    className={`font-mono font-semibold leading-none ${
+                                      fitToScreen ? 'text-[10px]' : 'text-xs'
+                                    } ${
                                       cellAtt.mark === 'Н'
                                         ? 'text-slate-400'
                                         : cellAtt.mark === 'Б'
@@ -828,12 +1009,20 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
 
         {/* RIGHT PANE: Fixed Summary Columns (У | Н | Б | Ср | О) */}
         <div className="shrink-0 border-l border-slate-700 bg-[#101725]">
-          <table className="w-[178px] sm:w-[224px] table-fixed border-collapse text-left">
+          <table
+            className={`${
+              fitToScreen ? 'w-[144px] sm:w-[168px]' : 'w-[178px] sm:w-[224px]'
+            } table-fixed border-collapse text-left`}
+          >
             <thead>
-              {/* Row 1: Quarter Group Header (46px + 1px border = 47px) */}
+              {/* Row 1: Quarter Group Header */}
               <tr className="border-b border-slate-800 bg-[#131C2E] text-xs font-medium text-slate-300">
                 <th colSpan={5} className="p-0 text-center align-middle">
-                  <div className="h-[46px] px-1.5 flex items-center justify-center gap-1.5">
+                  <div
+                    className={`${
+                      fitToScreen ? 'h-[42px] px-1' : 'h-[46px] px-1.5'
+                    } flex items-center justify-center gap-1`}
+                  >
                     <span className="font-mono text-xs font-bold text-amber-300">
                       {selectedQuarter}ч
                     </span>
@@ -842,7 +1031,7 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
                         type="button"
                         onClick={() => autoFillQuarterFinalGrades(selectedQuarter)}
                         title="Заполнить оценки за период на основе средневзвешенной"
-                        className="inline-flex items-center gap-1 rounded border border-emerald-500/40 bg-emerald-500/15 px-1.5 sm:px-2 py-0.5 text-[11px] font-medium text-emerald-300 hover:bg-emerald-500/25 transition-colors whitespace-nowrap"
+                        className="inline-flex items-center gap-1 rounded border border-emerald-500/40 bg-emerald-500/15 px-1.5 py-0.5 text-[10px] sm:text-[11px] font-medium text-emerald-300 hover:bg-emerald-500/25 transition-colors whitespace-nowrap"
                       >
                         <CheckSquare className="h-3 w-3" />
                         По Ср
@@ -852,22 +1041,42 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
                 </th>
               </tr>
 
-              {/* Row 2: Summary Subheaders (24px + 1px border = 25px) -> total 72px */}
+              {/* Row 2: Summary Subheaders */}
               <tr className="border-b border-slate-800 bg-[#131C2E] text-[11px] font-mono text-slate-400">
-                <th className="w-[28px] sm:w-[34px] p-0 text-center font-semibold">
-                  <div className="h-[24px] flex items-center justify-center">У</div>
+                <th
+                  className={`${
+                    fitToScreen ? 'w-[22px] sm:w-[26px]' : 'w-[28px] sm:w-[34px]'
+                  } p-0 text-center font-semibold`}
+                >
+                  <div className={`${fitToScreen ? 'h-[20px]' : 'h-[24px]'} flex items-center justify-center`}>У</div>
                 </th>
-                <th className="w-[28px] sm:w-[34px] border-l border-slate-800 p-0 text-center font-semibold">
-                  <div className="h-[24px] flex items-center justify-center">Н</div>
+                <th
+                  className={`${
+                    fitToScreen ? 'w-[22px] sm:w-[26px]' : 'w-[28px] sm:w-[34px]'
+                  } border-l border-slate-800 p-0 text-center font-semibold`}
+                >
+                  <div className={`${fitToScreen ? 'h-[20px]' : 'h-[24px]'} flex items-center justify-center`}>Н</div>
                 </th>
-                <th className="w-[28px] sm:w-[34px] border-l border-slate-800 p-0 text-center font-semibold">
-                  <div className="h-[24px] flex items-center justify-center">Б</div>
+                <th
+                  className={`${
+                    fitToScreen ? 'w-[22px] sm:w-[26px]' : 'w-[28px] sm:w-[34px]'
+                  } border-l border-slate-800 p-0 text-center font-semibold`}
+                >
+                  <div className={`${fitToScreen ? 'h-[20px]' : 'h-[24px]'} flex items-center justify-center`}>Б</div>
                 </th>
-                <th className="w-[46px] sm:w-[58px] border-l border-slate-800 p-0 text-center font-semibold text-slate-200">
-                  <div className="h-[24px] flex items-center justify-center">Ср</div>
+                <th
+                  className={`${
+                    fitToScreen ? 'w-[38px] sm:w-[44px]' : 'w-[46px] sm:w-[58px]'
+                  } border-l border-slate-800 p-0 text-center font-semibold text-slate-200`}
+                >
+                  <div className={`${fitToScreen ? 'h-[20px]' : 'h-[24px]'} flex items-center justify-center`}>Ср</div>
                 </th>
-                <th className="w-[48px] sm:w-[64px] border-l border-slate-800 p-0 text-center font-semibold text-emerald-300">
-                  <div className="h-[24px] flex items-center justify-center">О</div>
+                <th
+                  className={`${
+                    fitToScreen ? 'w-[40px] sm:w-[46px]' : 'w-[48px] sm:w-[64px]'
+                  } border-l border-slate-800 p-0 text-center font-semibold text-emerald-300`}
+                >
+                  <div className={`${fitToScreen ? 'h-[20px]' : 'h-[24px]'} flex items-center justify-center`}>О</div>
                 </th>
               </tr>
             </thead>
@@ -886,31 +1095,32 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
                 const nCount = subAtt.filter((a) => a.mark === 'Н').length;
                 const bCount = subAtt.filter((a) => a.mark === 'Б').length;
                 const manualFinal = state.finalGrades[`${subj.id}-${selectedQuarter}`];
+                const rowH = fitToScreen ? 'h-[34px]' : 'h-[42px]';
 
                 return (
                   <tr key={subj.id} className="hover:bg-slate-800/20">
                     <td className="p-0 text-center font-mono tabular-nums text-slate-400">
-                      <div className="h-[42px] flex items-center justify-center">{uCount}</div>
+                      <div className={`${rowH} flex items-center justify-center`}>{uCount}</div>
                     </td>
                     <td className="border-l border-slate-800 p-0 text-center font-mono tabular-nums text-slate-400">
-                      <div className="h-[42px] flex items-center justify-center">{nCount}</div>
+                      <div className={`${rowH} flex items-center justify-center`}>{nCount}</div>
                     </td>
                     <td className="border-l border-slate-800 p-0 text-center font-mono tabular-nums text-slate-400">
-                      <div className="h-[42px] flex items-center justify-center">{bCount}</div>
+                      <div className={`${rowH} flex items-center justify-center`}>{bCount}</div>
                     </td>
                     <td
                       onClick={() => openSubjectModal(subj, 'whatif')}
                       title="Открыть калькулятор «Что если?»"
-                      className={`border-l border-slate-800 p-0 text-center font-mono tabular-nums font-bold cursor-pointer hover:underline ${getGradeTextClass(
-                        stats.average
-                      )}`}
+                      className={`border-l border-slate-800 p-0 text-center font-mono tabular-nums font-bold cursor-pointer hover:underline ${
+                        fitToScreen ? 'text-[11px]' : 'text-xs'
+                      } ${getGradeTextClass(stats.average)}`}
                     >
-                      <div className="h-[42px] flex items-center justify-center">
+                      <div className={`${rowH} flex items-center justify-center`}>
                         {stats.average !== null ? stats.average.toFixed(2) : '0'}
                       </div>
                     </td>
                     <td className="border-l border-slate-800 p-0 text-center font-mono tabular-nums">
-                      <div className="h-[42px] flex items-center justify-center">
+                      <div className={`${rowH} flex items-center justify-center`}>
                         {editable ? (
                           <select
                             value={manualFinal ?? ''}
@@ -922,7 +1132,9 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
                                 val ? (Number(val) as GradeValue) : null
                               );
                             }}
-                            className={`w-9 sm:w-10 rounded border bg-[#0B0F17] py-0.5 text-center text-xs font-bold focus:outline-none ${
+                            className={`${
+                              fitToScreen ? 'w-8 text-[11px]' : 'w-9 sm:w-10 text-xs'
+                            } rounded border bg-[#0B0F17] py-0.5 text-center font-bold focus:outline-none ${
                               manualFinal
                                 ? getGradeSurfaceClass(manualFinal)
                                 : 'border-slate-700 text-slate-500'
@@ -936,7 +1148,9 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
                           </select>
                         ) : manualFinal ? (
                           <span
-                            className={`inline-flex h-6 w-6 items-center justify-center rounded border text-xs font-bold ${getGradeSurfaceClass(
+                            className={`inline-flex ${
+                              fitToScreen ? 'h-5 w-5 text-[11px]' : 'h-6 w-6 text-xs'
+                            } items-center justify-center rounded border font-bold ${getGradeSurfaceClass(
                               manualFinal
                             )}`}
                           >
@@ -1110,73 +1324,73 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
             {/* Quick Edit Controls (Admin only) */}
             {editable ? (
               <div className="lg:col-span-7 space-y-4">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-xs text-slate-400 mr-1">Тип:</span>
-                  {state.settings.workTypes.map((wt) => (
-                    <button
-                      key={wt.id}
-                      type="button"
-                      onClick={() => handleSelectCellWorkType(wt.id)}
-                      className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
-                        cellWorkTypeId === wt.id
-                          ? 'bg-indigo-600 text-white'
-                          : 'border border-slate-800 bg-[#0B0F17] text-slate-300 hover:border-slate-700'
-                      }`}
-                    >
-                      {wt.shortLabel}
-                    </button>
-                  ))}
-                </div>
-
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-xs text-slate-400 mr-1">Быстрый клик:</span>
-                    {([5, 4, 3, 2] as GradeValue[]).map((val) => (
+                    <span className="text-xs text-slate-400 mr-1">Тип:</span>
+                    {state.settings.workTypes.map((wt) => (
                       <button
-                        key={val}
+                        key={wt.id}
                         type="button"
-                        onClick={() => handleQuickAddGrade(val)}
-                        className={`h-10 w-12 rounded-lg border font-mono text-base font-bold transition-transform hover:scale-105 ${getGradeSurfaceClass(
-                          val
-                        )}`}
-                      >
-                        {val}
-                      </button>
-                    ))}
-
-                    <span className="mx-1 text-slate-700">|</span>
-
-                    {(['Н', 'У', 'Б'] as AttendanceMark[]).map((mark) => (
-                      <button
-                        key={mark}
-                        type="button"
-                        onClick={() =>
-                          setAttendance(
-                            activeCell.subjectId,
-                            activeCell.date,
-                            selectedQuarter,
-                            activeCellAttendance?.mark === mark ? null : mark
-                          )
-                        }
-                        className={`h-10 w-10 rounded-lg border font-mono text-sm font-semibold transition-colors ${
-                          activeCellAttendance?.mark === mark
-                            ? 'border-amber-500 bg-amber-500/20 text-amber-300'
-                            : 'border-slate-700 bg-[#0B0F17] text-slate-300 hover:bg-slate-800'
+                        onClick={() => handleSelectCellWorkType(wt.id)}
+                        className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                          cellWorkTypeId === wt.id
+                            ? 'bg-indigo-600 text-white'
+                            : 'border border-slate-800 bg-[#0B0F17] text-slate-300 hover:border-slate-700'
                         }`}
                       >
-                        {mark}
+                        {wt.shortLabel}
                       </button>
                     ))}
                   </div>
 
                   <div className="flex items-center gap-2">
-                    <span className="text-xs text-slate-400">Оценка:</span>
+                    <span className="text-xs text-slate-400">Баланс:</span>
                     <BalanceSwitch
                       size="sm"
                       inBalance={cellCountInBalance}
                       onChange={setCellCountInBalance}
                     />
                   </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs text-slate-400 mr-1">Быстрый клик:</span>
+                  {([5, 4, 3, 2] as GradeValue[]).map((val) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => handleQuickAddGrade(val)}
+                      className={`h-10 w-12 rounded-lg border font-mono text-base font-bold transition-transform hover:scale-105 ${getGradeSurfaceClass(
+                        val
+                      )}`}
+                    >
+                      {val}
+                    </button>
+                  ))}
+
+                  <span className="mx-1 text-slate-700">|</span>
+
+                  {(['Н', 'У', 'Б'] as AttendanceMark[]).map((mark) => (
+                    <button
+                      key={mark}
+                      type="button"
+                      onClick={() =>
+                        setAttendance(
+                          activeCell.subjectId,
+                          activeCell.date,
+                          selectedQuarter,
+                          activeCellAttendance?.mark === mark ? null : mark
+                        )
+                      }
+                      className={`h-10 w-10 rounded-lg border font-mono text-sm font-semibold transition-colors ${
+                        activeCellAttendance?.mark === mark
+                          ? 'border-amber-500 bg-amber-500/20 text-amber-300'
+                          : 'border-slate-700 bg-[#0B0F17] text-slate-300 hover:bg-slate-800'
+                      }`}
+                    >
+                      {mark}
+                    </button>
+                  ))}
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">

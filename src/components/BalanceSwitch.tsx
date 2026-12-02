@@ -40,11 +40,11 @@ export const BalanceSwitch: React.FC<BalanceSwitchProps> = ({
         }}
         className={`rounded-xs font-medium transition-colors whitespace-nowrap ${pad} ${
           !inBalance
-            ? 'bg-slate-700 text-slate-100'
+            ? 'bg-amber-600/90 text-white'
             : 'text-slate-400 hover:text-slate-200'
         }`}
       >
-        Не в баланс
+        Не учитывать
       </button>
     </div>
   );
