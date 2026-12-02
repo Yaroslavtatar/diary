@@ -17,12 +17,13 @@ import {
   buildQuarterSchoolDates,
   calculateSubjectStats,
   formatShortDate,
-  getNextGradeExcludeFlag,
   getTodayIsoDate,
   getWeekdayShort,
-  isGradeExcludedFromBalance,
+  isGradeInBalance,
   isSubjectExcludedFromBalance,
+  resolveExcludeFromBalance,
 } from '../utils/gradeMath';
+import { BalanceSwitch } from './BalanceSwitch';
 import { getGradeSurfaceClass, getGradeTextClass } from './GradeBadge';
 import { WhatIfModal } from './WhatIfModal';
 
@@ -198,6 +199,12 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
 
   const saveEditingCell = (cell: ActiveCell, draft: string) => {
     const { gradeValues, attendanceMark } = parseCellInput(draft);
+    const subj = state.subjects.find((s) => s.id === cell.subjectId);
+    const isSameCell =
+      activeCell?.subjectId === cell.subjectId && activeCell?.date === cell.date;
+    const defaultExcludeFromBalance = isSameCell
+      ? resolveExcludeFromBalance(cellCountInBalance, subj)
+      : undefined;
 
     commitCellInput({
       subjectId: cell.subjectId,
@@ -207,6 +214,7 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
       attendanceMark,
       defaultWorkTypeId: cellWorkTypeId,
       defaultWeight: 2,
+      defaultExcludeFromBalance,
     });
   };
 
@@ -767,17 +775,31 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
                               />
                             ) : (
                               <div className="h-[42px] flex flex-wrap items-center justify-center gap-0.5 px-0.5 overflow-hidden">
-                                {cellGrades.map((g) => (
-                                  <span
-                                    key={g.id}
-                                    className={`font-mono tabular-nums text-sm font-bold leading-none ${getGradeTextClass(
-                                      g.value
-                                    )}`}
-                                    title={g.comment || undefined}
-                                  >
-                                    {g.value}
-                                  </span>
-                                ))}
+                                {cellGrades.map((g) => {
+                                  const inBalance = isGradeInBalance(g, subj);
+                                  const hasManualOverride =
+                                    typeof g.excludeFromBalance === 'boolean';
+                                  return (
+                                    <span
+                                      key={g.id}
+                                      className={`relative font-mono tabular-nums text-sm font-bold leading-none ${getGradeTextClass(
+                                        g.value
+                                      )}`}
+                                      title={`${g.comment ? `${g.comment} · ` : ''}${
+                                        inBalance ? 'В балансе' : 'Не в балансе'
+                                      }`}
+                                    >
+                                      {g.value}
+                                      {hasManualOverride && (
+                                        <span
+                                          className={`inline-block ml-0.5 align-top h-1.5 w-1.5 rounded-full ${
+                                            inBalance ? 'bg-emerald-400' : 'bg-slate-500'
+                                          }`}
+                                        />
+                                      )}
+                                    </span>
+                                  );
+                                })}
                                 {cellAtt && (
                                   <span
                                     className={`font-mono text-xs font-semibold leading-none ${
@@ -988,11 +1010,11 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
                 <div className="space-y-2">
                   {activeCellGrades.map((g) => {
                     const wt = state.settings.workTypes.find((w) => w.id === g.workTypeId);
-                    const excluded = isGradeExcludedFromBalance(g, activeCellSubject);
+                    const inBalance = isGradeInBalance(g, activeCellSubject);
                     return (
                       <div
                         key={g.id}
-                        className="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-[#0B0F17] px-3 py-2"
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800 bg-[#0B0F17] px-3 py-2"
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
                           <span
@@ -1013,30 +1035,19 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
                             )}
                           </div>
                         </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() =>
+                        <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+                          <BalanceSwitch
+                            size="xs"
+                            inBalance={inBalance}
+                            onChange={(nextInBalance) =>
                               updateGrade(g.id, {
-                                excludeFromBalance: getNextGradeExcludeFlag(
-                                  g,
+                                excludeFromBalance: resolveExcludeFromBalance(
+                                  nextInBalance,
                                   activeCellSubject
                                 ),
                               })
                             }
-                            title={
-                              excluded
-                                ? 'Нажми, чтобы учитывать эту оценку в балансе'
-                                : 'Нажми, чтобы не учитывать эту оценку в балансе'
-                            }
-                            className={`rounded border px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
-                              excluded
-                                ? 'border-slate-700 bg-[#111827] text-slate-400 hover:border-emerald-500/50 hover:text-emerald-300'
-                                : 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
-                            }`}
-                          >
-                            {excluded ? 'Не учит.' : 'В балансе'}
-                          </button>
+                          />
                           {editable && (
                             <button
                               type="button"
@@ -1158,17 +1169,14 @@ export const JournalGrid: React.FC<JournalGridProps> = ({ editable }) => {
                     ))}
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => setCellCountInBalance((v) => !v)}
-                    className={`rounded-lg border px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap ${
-                      cellCountInBalance
-                        ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
-                        : 'border-slate-700 bg-[#0B0F17] text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    {cellCountInBalance ? '₽ В балансе' : '₽ Без оплаты'}
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs text-slate-400">Оценка:</span>
+                    <BalanceSwitch
+                      size="sm"
+                      inBalance={cellCountInBalance}
+                      onChange={setCellCountInBalance}
+                    />
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">

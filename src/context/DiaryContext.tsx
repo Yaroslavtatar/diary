@@ -54,6 +54,7 @@ interface DiaryContextValue {
     attendanceMark: AttendanceMark | null;
     defaultWorkTypeId: string;
     defaultWeight: number;
+    defaultExcludeFromBalance?: boolean;
   }) => void;
   setFinalGrade: (subjectId: string, quarter: Quarter, value: GradeValue | null) => void;
   autoFillQuarterFinalGrades: (quarter: Quarter) => void;
@@ -81,11 +82,32 @@ interface DiaryContextValue {
   deleteWorkType: (id: string) => void;
   updateBell: (lessonNumber: number, patch: Partial<BellSlot>) => void;
 
-  // Password-protected grade prices
+  // Password-protected grade prices & server updates
   isPriceUnlocked: boolean;
   unlockPriceSettings: (password: string) => Promise<{ ok: boolean; error?: string }>;
   lockPriceSettings: () => void;
   saveGradePrices: (prices: GradePrices) => Promise<{ ok: boolean; error?: string }>;
+  fetchSystemStatus: () => Promise<{
+    ok: boolean;
+    isProd?: boolean;
+    buildId?: string;
+    bundle?: string | null;
+    distBuiltAt?: string | null;
+    startedAt?: string;
+    hasGit?: boolean;
+  }>;
+  uploadSystemUpdateZip: (file: File) => Promise<{
+    ok: boolean;
+    restarted?: boolean;
+    backupFile?: string;
+    error?: string;
+  }>;
+  triggerGithubUpdate: () => Promise<{
+    ok: boolean;
+    restarted?: boolean;
+    backupFile?: string;
+    error?: string;
+  }>;
 
   // Data management
   loadDemoData: () => void;
@@ -280,7 +302,18 @@ export const DiaryProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         ...prev,
         grades: prev.grades.map((g) => (g.id === id ? { ...g, ...patch } : g)),
       }));
-      notify('Оценка обновлена');
+      if ('excludeFromBalance' in patch && Object.keys(patch).length === 1) {
+        notify(
+          patch.excludeFromBalance === true
+            ? 'Оценка убрана из баланса'
+            : patch.excludeFromBalance === false
+              ? 'Оценка учтена в балансе'
+              : 'Учёт оценки в балансе обновлён',
+          'info'
+        );
+      } else {
+        notify('Оценка обновлена');
+      }
     },
     [notify]
   );
@@ -333,7 +366,7 @@ export const DiaryProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       gradeValues,
       attendanceMark,
       defaultWorkTypeId,
-      defaultWeight,
+      defaultExcludeFromBalance,
     }: {
       subjectId: string;
       date: string;
@@ -342,6 +375,7 @@ export const DiaryProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       attendanceMark: AttendanceMark | null;
       defaultWorkTypeId: string;
       defaultWeight: number;
+      defaultExcludeFromBalance?: boolean;
     }) => {
       setState((prev) => {
         const existingCellGrades = prev.grades.filter(
@@ -376,6 +410,9 @@ export const DiaryProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             weight: 2,
             quarter,
             date,
+            ...(typeof defaultExcludeFromBalance === 'boolean'
+              ? { excludeFromBalance: defaultExcludeFromBalance }
+              : {}),
           };
         });
 
@@ -735,6 +772,100 @@ export const DiaryProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [priceAuthToken, notify]
   );
 
+  const fetchSystemStatus = useCallback(async () => {
+    try {
+      const res = await fetch('/api/system/status', { cache: 'no-store' });
+      if (!res.ok) return { ok: false };
+      return (await res.json()) as {
+        ok: boolean;
+        isProd?: boolean;
+        buildId?: string;
+        bundle?: string | null;
+        distBuiltAt?: string | null;
+        startedAt?: string;
+        hasGit?: boolean;
+      };
+    } catch {
+      return { ok: false };
+    }
+  }, []);
+
+  const uploadSystemUpdateZip = useCallback(
+    async (file: File) => {
+      if (!priceAuthToken) {
+        return { ok: false, error: 'Сначала введи пароль для разблокировки' };
+      }
+      try {
+        const buffer = await file.arrayBuffer();
+        const res = await fetch('/api/system/update-zip', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/zip',
+            Authorization: `Bearer ${priceAuthToken}`,
+          },
+          body: buffer,
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          restarted?: boolean;
+          backupFile?: string;
+          error?: string;
+        };
+        if (res.status === 401) {
+          setPriceAuthToken(null);
+          return { ok: false, error: data.error || 'Сессия истекла, введи пароль снова' };
+        }
+        if (!res.ok || !data.ok) {
+          return { ok: false, error: data.error || 'Ошибка обновления из ZIP-архива' };
+        }
+        notify('Обновление установлено, сервер перезапускается...');
+        return {
+          ok: true,
+          restarted: data.restarted,
+          backupFile: data.backupFile,
+        };
+      } catch {
+        return { ok: false, error: 'Ошибка соединения с сервером при загрузке архива' };
+      }
+    },
+    [priceAuthToken, notify]
+  );
+
+  const triggerGithubUpdate = useCallback(async () => {
+    if (!priceAuthToken) {
+      return { ok: false, error: 'Сначала введи пароль для разблокировки' };
+    }
+    try {
+      const res = await fetch('/api/system/update-github', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${priceAuthToken}`,
+        },
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        restarted?: boolean;
+        backupFile?: string;
+        error?: string;
+      };
+      if (res.status === 401) {
+        setPriceAuthToken(null);
+        return { ok: false, error: data.error || 'Сессия истекла, введи пароль снова' };
+      }
+      if (!res.ok || !data.ok) {
+        return { ok: false, error: data.error || 'Не удалось обновиться с GitHub' };
+      }
+      notify('Код с GitHub скачан и собран, сервер перезапускается...');
+      return {
+        ok: true,
+        restarted: data.restarted,
+        backupFile: data.backupFile,
+      };
+    } catch {
+      return { ok: false, error: 'Ошибка соединения с сервером' };
+    }
+  }, [priceAuthToken, notify]);
+
   // Data management
   const loadDemoData = useCallback(() => {
     setState((prev) => ({
@@ -828,6 +959,9 @@ export const DiaryProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         unlockPriceSettings,
         lockPriceSettings,
         saveGradePrices,
+        fetchSystemStatus,
+        uploadSystemUpdateZip,
+        triggerGithubUpdate,
         loadDemoData,
         clearAllData,
         importStateJson,

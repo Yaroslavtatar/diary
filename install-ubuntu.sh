@@ -194,11 +194,12 @@ server {
     listen [::]:80;
     server_name $DOMAIN;
 
-    client_max_body_size 10m;
+    client_max_body_size 50m;
 
     location / {
         proxy_pass http://127.0.0.1:$APP_PORT;
         proxy_http_version 1.1;
+        proxy_read_timeout 180s;
         proxy_set_header Upgrade \$http_upgrade;
         proxy_set_header Connection 'upgrade';
         proxy_set_header Host \$host;

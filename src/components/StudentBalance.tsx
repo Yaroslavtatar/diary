@@ -4,15 +4,18 @@ import { useDiary } from '../context/DiaryContext';
 import { GradeValue, Subject } from '../types/diary';
 import {
   formatDateRu,
-  getNextGradeExcludeFlag,
   isGradeExcludedFromBalance,
+  isGradeInBalance,
   isSubjectExcludedFromBalance,
   pluralize,
+  resolveExcludeFromBalance,
 } from '../utils/gradeMath';
+import { BalanceSwitch } from './BalanceSwitch';
 import { GradeTile, getGradeSurfaceClass, getGradeTextClass } from './GradeBadge';
 import { WhatIfModal } from './WhatIfModal';
 
 type BalanceScope = 'quarter' | 'year';
+type LedgerFilter = 'all' | 'in' | 'out';
 
 function formatRubles(amount: number, withSign = false): string {
   const formatted = new Intl.NumberFormat('ru-RU', {
@@ -26,6 +29,7 @@ function formatRubles(amount: number, withSign = false): string {
 export const StudentBalance: React.FC = () => {
   const { state, selectedQuarter, updateGrade, setMode, setActiveTab } = useDiary();
   const [scope, setScope] = useState<BalanceScope>('quarter');
+  const [ledgerFilter, setLedgerFilter] = useState<LedgerFilter>('all');
   const [modalSubject, setModalSubject] = useState<Subject | null>(null);
 
   const prices = state.settings.gradePrices || { 5: 40, 4: 20, 3: 0, 2: 0 };
@@ -390,12 +394,39 @@ export const StudentBalance: React.FC = () => {
 
         {/* Recent Earnings Ledger */}
         <section className="lg:col-span-5 rounded-xl border border-slate-800 bg-[#111827] overflow-hidden">
-          <div className="border-b border-slate-800 px-5 py-3.5">
-            <h3 className="text-base font-semibold text-slate-100">
-              Начисления ({scopedGrades.length})
-            </h3>
-            <p className="text-[11px] text-slate-500 mt-0.5">
-              Нажми на кнопку справа у оценки, чтобы учитывать её или убрать из баланса
+          <div className="border-b border-slate-800 px-5 py-3.5 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-base font-semibold text-slate-100">
+                Оценки и баланс ({scopedGrades.length})
+              </h3>
+              <div className="flex items-center gap-0.5 rounded-md border border-slate-800 bg-[#0B0F17] p-0.5">
+                {(
+                  [
+                    { id: 'all', label: `Все (${scopedGrades.length})` },
+                    { id: 'in', label: `В баланс (${paidScopedGrades.length})` },
+                    {
+                      id: 'out',
+                      label: `Не в баланс (${scopedGrades.length - paidScopedGrades.length})`,
+                    },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setLedgerFilter(tab.id)}
+                    className={`rounded-xs px-2 py-0.5 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                      ledgerFilter === tab.id
+                        ? 'bg-indigo-600 text-white'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <p className="text-[11px] text-slate-500">
+              Переключай для каждой оценки отдельно — «В баланс» или «Не в баланс»
             </p>
           </div>
 
@@ -404,68 +435,64 @@ export const StudentBalance: React.FC = () => {
               За выбранный период оценок пока нет
             </div>
           ) : (
-            <div className="divide-y divide-slate-800/80 max-h-[420px] overflow-y-auto">
-              {scopedGrades.map((g) => {
-                const subj = subjectMap.get(g.subjectId);
-                const excluded = isGradeExcludedFromBalance(g, subj);
-                const amount = excluded ? 0 : (prices[g.value] ?? 0);
-                return (
-                  <div
-                    key={g.id}
-                    className="flex items-center justify-between gap-3 px-5 py-3 hover:bg-slate-800/20"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <GradeTile value={g.value} size="sm" />
-                      <div className="min-w-0">
-                        <div className="text-sm font-medium text-slate-100 truncate">
-                          {subj?.name || 'Предмет'}
-                        </div>
-                        <div className="text-[11px] text-slate-500 font-mono tabular-nums truncate">
-                          {formatDateRu(g.date)}
-                          {g.comment ? ` · ${g.comment}` : ''}
+            <div className="divide-y divide-slate-800/80 max-h-[440px] overflow-y-auto">
+              {scopedGrades
+                .filter((g) => {
+                  const inBal = isGradeInBalance(g, subjectMap.get(g.subjectId));
+                  if (ledgerFilter === 'in') return inBal;
+                  if (ledgerFilter === 'out') return !inBal;
+                  return true;
+                })
+                .map((g) => {
+                  const subj = subjectMap.get(g.subjectId);
+                  const inBalance = isGradeInBalance(g, subj);
+                  const amount = inBalance ? (prices[g.value] ?? 0) : 0;
+                  return (
+                    <div
+                      key={g.id}
+                      className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 px-4 py-3 hover:bg-slate-800/20"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <GradeTile value={g.value} size="sm" />
+                        <div className="min-w-0">
+                          <div className="text-sm font-medium text-slate-100 truncate">
+                            {subj?.name || 'Предмет'}
+                          </div>
+                          <div className="text-[11px] text-slate-500 font-mono tabular-nums truncate">
+                            {formatDateRu(g.date)}
+                            {g.comment ? ` · ${g.comment}` : ''}
+                          </div>
                         </div>
                       </div>
-                    </div>
 
-                    <div className="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          updateGrade(g.id, {
-                            excludeFromBalance: getNextGradeExcludeFlag(g, subj),
-                          })
-                        }
-                        title={
-                          excluded
-                            ? 'Нажми, чтобы учитывать эту оценку в балансе'
-                            : 'Нажми, чтобы не учитывать эту оценку в балансе'
-                        }
-                        className={`rounded-md border px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
-                          excluded
-                            ? 'border-slate-700 bg-[#0B0F17] text-slate-400 hover:border-emerald-500/50 hover:text-emerald-300'
-                            : 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
-                        }`}
-                      >
-                        {excluded ? 'Не учит.' : 'В балансе'}
-                      </button>
+                      <div className="flex items-center gap-2 shrink-0 ml-auto">
+                        <BalanceSwitch
+                          size="xs"
+                          inBalance={inBalance}
+                          onChange={(nextInBalance) =>
+                            updateGrade(g.id, {
+                              excludeFromBalance: resolveExcludeFromBalance(nextInBalance, subj),
+                            })
+                          }
+                        />
 
-                      <span
-                        className={`w-16 text-right font-mono tabular-nums text-xs ${
-                          excluded
-                            ? 'text-slate-500 font-normal'
-                            : amount > 0
-                              ? 'font-bold text-emerald-400'
-                              : amount < 0
-                                ? 'font-bold text-rose-400'
-                                : 'font-bold text-slate-500'
-                        }`}
-                      >
-                        {excluded ? 'без опл.' : formatRubles(amount, true)}
-                      </span>
+                        <span
+                          className={`w-14 text-right font-mono tabular-nums text-xs ${
+                            !inBalance
+                              ? 'text-slate-500 font-normal'
+                              : amount > 0
+                                ? 'font-bold text-emerald-400'
+                                : amount < 0
+                                  ? 'font-bold text-rose-400'
+                                  : 'font-bold text-slate-500'
+                          }`}
+                        >
+                          {!inBalance ? '0 ₽' : formatRubles(amount, true)}
+                        </span>
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
             </div>
           )}
         </section>

@@ -23,8 +23,11 @@ import {
   getNextGradeExcludeFlag,
   getTodayIsoDate,
   isGradeExcludedFromBalance,
+  isGradeInBalance,
   isSubjectExcludedFromBalance,
+  resolveExcludeFromBalance,
 } from '../utils/gradeMath';
+import { BalanceSwitch } from './BalanceSwitch';
 import { GradeTile, getGradeSurfaceClass } from './GradeBadge';
 import { JournalGrid } from './JournalGrid';
 import { WhatIfModal } from './WhatIfModal';
@@ -468,9 +471,9 @@ export const AdminGrades: React.FC = () => {
               <div className="flex items-center gap-1 rounded-lg border border-slate-800 bg-[#0B0F17] p-1 shrink-0">
                 {(
                   [
-                    { id: 'auto', label: '₽ По предмету' },
-                    { id: 'include', label: '+ В баланс' },
-                    { id: 'exclude', label: '− Без опл.' },
+                    { id: 'auto', label: 'По предмету' },
+                    { id: 'include', label: 'В баланс' },
+                    { id: 'exclude', label: 'Не в баланс' },
                   ] as const
                 ).map((opt) => (
                   <button
@@ -653,24 +656,21 @@ export const AdminGrades: React.FC = () => {
                 </div>
               </div>
 
-              <label className="flex items-center justify-between gap-3 rounded-lg border border-slate-800 bg-[#0B0F17] px-3 py-2.5 cursor-pointer hover:border-slate-700 transition-colors">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-800 bg-[#0B0F17] px-3.5 py-2.5">
                 <div>
-                  <div className="text-xs font-medium text-slate-200">
-                    Учитывать эту оценку в балансе (₽)
-                  </div>
+                  <div className="text-xs font-medium text-slate-200">Учёт в балансе</div>
                   <div className="text-[11px] text-slate-500">
                     {isSubjectExcludedFromBalance(activeSubject)
-                      ? 'По умолчанию предмет без оплаты, но можно включить конкретную оценку'
-                      : 'По умолчанию предмет оплачивается, при желании оценку можно исключить'}
+                      ? 'По умолчанию предмет не в балансе'
+                      : 'По умолчанию предмет в балансе'}
                   </div>
                 </div>
-                <input
-                  type="checkbox"
-                  checked={formCountInBalance}
-                  onChange={(e) => setFormCountInBalance(e.target.checked)}
-                  className="h-4 w-4 rounded border-slate-700 bg-[#111827] text-emerald-500 focus:ring-emerald-500"
+                <BalanceSwitch
+                  size="sm"
+                  inBalance={formCountInBalance}
+                  onChange={setFormCountInBalance}
                 />
-              </label>
+              </div>
 
               <button
                 type="submit"
@@ -769,11 +769,11 @@ export const AdminGrades: React.FC = () => {
                   {filteredGrades.map((g) => {
                     const subj = getSubjectById(g.subjectId);
                     const wt = state.settings.workTypes.find((w) => w.id === g.workTypeId);
-                    const excluded = isGradeExcludedFromBalance(g, subj);
+                    const inBalance = isGradeInBalance(g, subj);
                     return (
                       <div
                         key={g.id}
-                        className="flex items-center justify-between gap-3 px-5 py-3 hover:bg-slate-800/25"
+                        className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 px-5 py-3 hover:bg-slate-800/25"
                       >
                         <div className="flex items-center gap-3 min-w-0">
                           <GradeTile value={g.value} weight={g.weight} size="sm" />
@@ -794,27 +794,19 @@ export const AdminGrades: React.FC = () => {
                             </div>
                           </div>
                         </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() =>
+                        <div className="flex items-center gap-2 shrink-0 ml-auto">
+                          <BalanceSwitch
+                            size="xs"
+                            inBalance={inBalance}
+                            onChange={(nextInBalance) =>
                               updateGrade(g.id, {
-                                excludeFromBalance: getNextGradeExcludeFlag(g, subj),
+                                excludeFromBalance: resolveExcludeFromBalance(
+                                  nextInBalance,
+                                  subj
+                                ),
                               })
                             }
-                            title={
-                              excluded
-                                ? 'Нажми, чтобы учитывать эту оценку в балансе'
-                                : 'Нажми, чтобы не учитывать эту оценку в балансе'
-                            }
-                            className={`rounded-md border px-2 py-1 text-[11px] font-medium transition-colors whitespace-nowrap ${
-                              excluded
-                                ? 'border-slate-700 bg-[#0B0F17] text-slate-400 hover:border-emerald-500/50 hover:text-emerald-300'
-                                : 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
-                            }`}
-                          >
-                            {excluded ? 'Не учит.' : 'В балансе'}
-                          </button>
+                          />
                           <button
                             type="button"
                             onClick={() => deleteGrade(g.id)}

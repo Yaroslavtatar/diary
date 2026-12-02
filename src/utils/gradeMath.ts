@@ -435,14 +435,26 @@ export function isGradeExcludedFromBalance(
   return isSubjectExcludedFromBalance(subject);
 }
 
+export function isGradeInBalance(
+  grade: { excludeFromBalance?: boolean },
+  subject?: { name: string; excludeFromBalance?: boolean } | null
+): boolean {
+  return !isGradeExcludedFromBalance(grade, subject);
+}
+
+export function resolveExcludeFromBalance(
+  inBalance: boolean,
+  subject?: { name: string; excludeFromBalance?: boolean } | null
+): boolean | undefined {
+  const subjectDefaultInBalance = !isSubjectExcludedFromBalance(subject);
+  return inBalance === subjectDefaultInBalance ? undefined : !inBalance;
+}
+
 export function getNextGradeExcludeFlag(
   grade: { excludeFromBalance?: boolean },
   subject?: { name: string; excludeFromBalance?: boolean } | null
 ): boolean | undefined {
-  const subjExcluded = isSubjectExcludedFromBalance(subject);
-  const currentlyExcluded = isGradeExcludedFromBalance(grade, subject);
-  const targetExcluded = !currentlyExcluded;
-  return targetExcluded === subjExcluded ? undefined : targetExcluded;
+  return resolveExcludeFromBalance(!isGradeInBalance(grade, subject), subject);
 }
 
 export const DEFAULT_QUARTER_BOUNDS: Record<Quarter, { startDate: string; endDate: string }> = {

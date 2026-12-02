@@ -16,6 +16,7 @@ import {
   isGradeExcludedFromBalance,
   isSubjectExcludedFromBalance,
 } from '../utils/gradeMath';
+import { BalanceSwitch } from './BalanceSwitch';
 import { GradeTile, getGradeSurfaceClass } from './GradeBadge';
 import { WhatIfModal } from './WhatIfModal';
 
@@ -286,35 +287,17 @@ export const StudentSchedule: React.FC = () => {
                                 ))}
                               </div>
 
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setQuickBalanceMode((prev) => {
-                                    const currentCount =
-                                      prev === 'auto'
-                                        ? !isSubjectExcludedFromBalance(subj)
-                                        : prev === 'include';
-                                    return currentCount ? 'exclude' : 'include';
-                                  })
-                                }
-                                className={`rounded border px-2 py-0.5 text-[11px] font-medium transition-colors whitespace-nowrap ${
-                                  (
-                                    quickBalanceMode === 'auto'
-                                      ? !isSubjectExcludedFromBalance(subj)
-                                      : quickBalanceMode === 'include'
-                                  )
-                                    ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
-                                    : 'border-slate-700 bg-[#111827] text-slate-400'
-                                }`}
-                              >
-                                {(
+                              <BalanceSwitch
+                                size="xs"
+                                inBalance={
                                   quickBalanceMode === 'auto'
                                     ? !isSubjectExcludedFromBalance(subj)
                                     : quickBalanceMode === 'include'
-                                )
-                                  ? '₽ В баланс'
-                                  : '₽ Без опл.'}
-                              </button>
+                                }
+                                onChange={(nextInBalance) =>
+                                  setQuickBalanceMode(nextInBalance ? 'include' : 'exclude')
+                                }
+                              />
                             </div>
 
                             <div className="flex flex-wrap items-center gap-1.5">

@@ -1,5 +1,19 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Coins, Download, Lock, Plus, RotateCcw, Save, Trash2, Unlock, Upload } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  Coins,
+  Download,
+  FolderArchive,
+  Lock,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Save,
+  Trash2,
+  Unlock,
+  Upload,
+} from 'lucide-react';
 import { useDiary } from '../context/DiaryContext';
 import { GradePrices, GradeValue, Quarter } from '../types/diary';
 import { isSubjectExcludedFromBalance } from '../utils/gradeMath';
@@ -28,6 +42,9 @@ export const AdminSettings: React.FC = () => {
     unlockPriceSettings,
     lockPriceSettings,
     saveGradePrices,
+    fetchSystemStatus,
+    uploadSystemUpdateZip,
+    triggerGithubUpdate,
     loadDemoData,
     clearAllData,
     exportStateJson,
@@ -68,6 +85,121 @@ export const AdminSettings: React.FC = () => {
       2: String(state.settings.gradePrices?.[2] ?? 0),
     });
   }, [state.settings.gradePrices, isPriceUnlocked]);
+
+  // Server update state
+  const zipInputRef = useRef<HTMLInputElement | null>(null);
+  const [sysStatus, setSysStatus] = useState<{
+    isProd?: boolean;
+    buildId?: string;
+    bundle?: string | null;
+    distBuiltAt?: string | null;
+    startedAt?: string;
+  } | null>(null);
+  const [updateBusy, setUpdateBusy] = useState<'zip' | 'github' | 'restarting' | null>(null);
+  const [updateMessage, setUpdateMessage] = useState<{
+    tone: 'success' | 'error' | 'info';
+    text: string;
+  } | null>(null);
+
+  const refreshSystemStatus = useCallback(async () => {
+    const info = await fetchSystemStatus();
+    if (info.ok) {
+      setSysStatus(info);
+    }
+  }, [fetchSystemStatus]);
+
+  useEffect(() => {
+    void refreshSystemStatus();
+  }, [refreshSystemStatus]);
+
+  const waitAndReloadAfterRestart = async (previousStartedAt?: string) => {
+    setUpdateBusy('restarting');
+    setUpdateMessage({
+      tone: 'info',
+      text: 'Сборка завершена. Ожидание перезапуска сервера и обновление страницы...',
+    });
+
+    for (let i = 0; i < 20; i++) {
+      await new Promise((r) => window.setTimeout(r, 1200));
+      try {
+        const res = await fetch('/api/health', { cache: 'no-store' });
+        if (res.ok) {
+          const data = (await res.json()) as { startedAt?: string };
+          if (!previousStartedAt || data.startedAt !== previousStartedAt || i >= 4) {
+            window.location.reload();
+            return;
+          }
+        }
+      } catch {
+        // Server is restarting, keep polling
+      }
+    }
+    window.location.reload();
+  };
+
+  const handleZipUpdateChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setUpdateBusy('zip');
+    setUpdateMessage({
+      tone: 'info',
+      text: `Загрузка «${file.name}», резервная копия базы и пересборка сайта...`,
+    });
+
+    const prevStartedAt = sysStatus?.startedAt;
+    const res = await uploadSystemUpdateZip(file);
+    if (!res.ok) {
+      setUpdateBusy(null);
+      setUpdateMessage({
+        tone: 'error',
+        text: res.error || 'Не удалось обновить сайт из архива',
+      });
+      return;
+    }
+
+    if (res.restarted) {
+      await waitAndReloadAfterRestart(prevStartedAt);
+    } else {
+      setUpdateBusy(null);
+      await refreshSystemStatus();
+      setUpdateMessage({
+        tone: 'success',
+        text: `Обновление применено и собрано (бэкап: ${res.backupFile || 'создан'}). Перезапусти dev-режим или обнови страницу.`,
+      });
+    }
+  };
+
+  const handleGithubUpdate = async () => {
+    setUpdateBusy('github');
+    setUpdateMessage({
+      tone: 'info',
+      text: 'Скачивание свежего кода с GitHub, бэкап SQLite и пересборка...',
+    });
+
+    const prevStartedAt = sysStatus?.startedAt;
+    const res = await triggerGithubUpdate();
+    if (!res.ok) {
+      setUpdateBusy(null);
+      setUpdateMessage({
+        tone: 'error',
+        text: res.error || 'Не удалось обновиться с GitHub',
+      });
+      return;
+    }
+
+    if (res.restarted) {
+      await waitAndReloadAfterRestart(prevStartedAt);
+    } else {
+      setUpdateBusy(null);
+      await refreshSystemStatus();
+      setUpdateMessage({
+        tone: 'success',
+        text: `Код с GitHub установлен и собран (бэкап: ${res.backupFile || 'создан'}).`,
+      });
+    }
+  };
 
   const handleUnlockPrices = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -785,6 +917,122 @@ export const AdminSettings: React.FC = () => {
               </button>
             </div>
           </form>
+        )}
+      </section>
+
+      {/* Server Update System */}
+      <section className="rounded-xl border border-slate-800 bg-[#111827] p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-4">
+          <div>
+            <h3 className="text-base font-semibold text-slate-100">
+              Обновление сайта на сервере
+            </h3>
+            <p className="text-xs text-slate-400 mt-0.5">
+              Загрузи ZIP-архив проекта или подтяни код с GitHub — база SQLite и .env сохранятся автоматически
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2 text-xs font-mono tabular-nums">
+            <span className="rounded-md border border-slate-800 bg-[#0B0F17] px-2.5 py-1 text-slate-300">
+              Сборка: {sysStatus?.buildId || '—'}
+            </span>
+            {sysStatus?.distBuiltAt && (
+              <span className="hidden sm:inline-block rounded-md border border-slate-800 bg-[#0B0F17] px-2.5 py-1 text-slate-400">
+                {new Date(sysStatus.distBuiltAt).toLocaleString('ru-RU')}
+              </span>
+            )}
+          </div>
+        </div>
+
+        {!isPriceUnlocked ? (
+          <form
+            onSubmit={handleUnlockPrices}
+            className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 rounded-lg border border-slate-800 bg-[#0B0F17] px-4 py-3"
+          >
+            <div className="flex items-center gap-2 text-xs text-slate-400">
+              <Lock className="h-4 w-4 text-amber-400 shrink-0" />
+              <span>Для запуска обновления введи пароль администратора</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                type="password"
+                value={pricePassword}
+                onChange={(e) => {
+                  setPricePassword(e.target.value);
+                  if (priceAuthError) setPriceAuthError(null);
+                }}
+                placeholder="Пароль..."
+                className="w-48 rounded-lg border border-slate-700 bg-[#111827] px-3 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={priceBusy || !pricePassword}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50"
+              >
+                <Unlock className="h-3.5 w-3.5" />
+                Открыть
+              </button>
+            </div>
+          </form>
+        ) : (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <input
+                ref={zipInputRef}
+                type="file"
+                accept=".zip,application/zip,application/x-zip-compressed"
+                onChange={handleZipUpdateChange}
+                className="hidden"
+              />
+              <button
+                type="button"
+                disabled={updateBusy !== null}
+                onClick={() => zipInputRef.current?.click()}
+                className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-xs font-medium text-white hover:bg-indigo-500 disabled:opacity-50 transition-colors"
+              >
+                <FolderArchive className="h-4 w-4" />
+                {updateBusy === 'zip' ? 'Установка из ZIP...' : 'Установить из ZIP-архива'}
+              </button>
+
+              <button
+                type="button"
+                disabled={updateBusy !== null}
+                onClick={handleGithubUpdate}
+                className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-[#0B0F17] px-4 py-2.5 text-xs font-medium text-slate-200 hover:bg-slate-800 disabled:opacity-50 transition-colors"
+              >
+                <RefreshCw className={`h-4 w-4 text-emerald-400 ${updateBusy === 'github' ? 'animate-spin' : ''}`} />
+                {updateBusy === 'github' ? 'Обновление с GitHub...' : 'Обновить с GitHub'}
+              </button>
+            </div>
+
+            {updateMessage && (
+              <div
+                className={`flex items-center gap-2 rounded-lg border px-3.5 py-2.5 text-xs ${
+                  updateMessage.tone === 'error'
+                    ? 'border-rose-500/30 bg-rose-500/10 text-rose-300'
+                    : updateMessage.tone === 'success'
+                      ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                      : 'border-indigo-500/30 bg-indigo-500/10 text-indigo-200'
+                }`}
+              >
+                {updateMessage.tone === 'error' ? (
+                  <AlertCircle className="h-4 w-4 shrink-0" />
+                ) : updateMessage.tone === 'success' ? (
+                  <CheckCircle2 className="h-4 w-4 shrink-0" />
+                ) : (
+                  <RefreshCw className="h-4 w-4 shrink-0 animate-spin" />
+                )}
+                <span>{updateMessage.text}</span>
+              </div>
+            )}
+
+            <div className="rounded-lg border border-slate-800 bg-[#0B0F17] px-3.5 py-2.5 text-[11px] text-slate-400">
+              По SSH на сервере также работают команды:{' '}
+              <code className="font-mono text-slate-200">./update-ubuntu.sh</code>{' '}
+              или{' '}
+              <code className="font-mono text-slate-200">./update-ubuntu.sh архив.zip</code>
+            </div>
+          </div>
         )}
       </section>
     </div>

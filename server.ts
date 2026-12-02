@@ -1,6 +1,8 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import express from 'express';
 import type { Request, Response } from 'express';
 import Database from 'better-sqlite3';
@@ -21,6 +23,9 @@ import type {
 dotenv.config();
 
 const PORT = Number(process.env.PORT || 3000);
+const SERVER_STARTED_AT = new Date().toISOString();
+const GITHUB_TARBALL_URL =
+  'https://github.com/Yaroslavtatar/diary/archive/refs/heads/main.tar.gz';
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const RAW_DB_PATH = process.env.SQLITE_DB_PATH
   ? path.resolve(process.cwd(), process.env.SQLITE_DB_PATH)
@@ -832,12 +837,216 @@ if (Number(db.pragma('user_version', { simple: true }) || 0) < 3) {
   })();
 }
 
+const PYTHON_SAFE_EXTRACT_SCRIPT = `
+import os, sys, tarfile, zipfile, shutil
+
+archive_path, dest_root, kind = sys.argv[1], os.path.realpath(sys.argv[2]), sys.argv[3]
+skip_top = {'data', '.env', '.git', 'node_modules', 'dist', '.DS_Store'}
+
+def is_safe_rel(parts):
+    if not parts:
+        return False
+    for p in parts:
+        if p in ('', '.', '..'):
+            return False
+    return True
+
+entries = []
+
+if kind == 'zip':
+    with zipfile.ZipFile(archive_path, 'r') as zf:
+        for info in zf.infolist():
+            if info.is_dir():
+                continue
+            # Reject symlinks in zip external_attr
+            if (info.external_attr >> 16) & 0o170000 == 0o120000:
+                raise SystemExit(f'Refusing symlink in zip: {info.filename}')
+            norm = info.filename.replace('\\\\', '/').lstrip('/')
+            parts = [p for p in norm.split('/') if p]
+            if not is_safe_rel(parts):
+                raise SystemExit(f'Unsafe zip path: {info.filename}')
+            entries.append((parts, info))
+
+        if not entries:
+            raise SystemExit('Empty archive')
+
+        roots = {p[0] for p, _ in entries}
+        strip_prefix = len(roots) == 1 and all(len(p) > 1 for p, _ in entries)
+
+        for parts, info in entries:
+            rel_parts = parts[1:] if strip_prefix else parts
+            if not rel_parts or rel_parts[0] in skip_top:
+                continue
+            target = os.path.realpath(os.path.join(dest_root, *rel_parts))
+            if not target.startswith(dest_root + os.sep):
+                raise SystemExit(f'Path traversal detected: {info.filename}')
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            with zf.open(info, 'r') as src, open(target, 'wb') as dst:
+                shutil.copyfileobj(src, dst)
+else:
+    with tarfile.open(archive_path, 'r:gz') as tf:
+        for member in tf.getmembers():
+            if member.isdir():
+                continue
+            if not member.isreg():
+                continue
+            norm = member.name.replace('\\\\', '/').lstrip('./')
+            parts = [p for p in norm.split('/') if p]
+            if not is_safe_rel(parts):
+                raise SystemExit(f'Unsafe tar path: {member.name}')
+            entries.append((parts, member))
+
+        if not entries:
+            raise SystemExit('Empty archive')
+
+        roots = {p[0] for p, _ in entries}
+        strip_prefix = len(roots) == 1 and all(len(p) > 1 for p, _ in entries)
+
+        for parts, member in entries:
+            rel_parts = parts[1:] if strip_prefix else parts
+            if not rel_parts or rel_parts[0] in skip_top:
+                continue
+            target = os.path.realpath(os.path.join(dest_root, *rel_parts))
+            if not target.startswith(dest_root + os.sep):
+                raise SystemExit(f'Path traversal detected: {member.name}')
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            src = tf.extractfile(member)
+            if src is None:
+                continue
+            with src, open(target, 'wb') as dst:
+                shutil.copyfileobj(src, dst)
+`;
+
+function getFileSha256(filePath: string): string | null {
+  if (!fs.existsSync(filePath)) return null;
+  const buf = fs.readFileSync(filePath);
+  return crypto.createHash('sha256').update(buf).digest('hex');
+}
+
+function buildEnvWithoutNodeEnv(): NodeJS.ProcessEnv {
+  const env = { ...process.env };
+  delete env.NODE_ENV;
+  return env;
+}
+
+function getBuildInfo() {
+  const isProd = process.env.NODE_ENV === 'production';
+  const distDir = path.resolve(process.cwd(), 'dist');
+  const indexHtmlPath = path.join(distDir, 'index.html');
+  const assetsDir = path.join(distDir, 'assets');
+
+  let distBuiltAt: string | null = null;
+  let bundle: string | null = null;
+
+  if (fs.existsSync(indexHtmlPath)) {
+    const stat = fs.statSync(indexHtmlPath);
+    distBuiltAt = stat.mtime.toISOString();
+  }
+
+  if (fs.existsSync(assetsDir)) {
+    const files = fs.readdirSync(assetsDir);
+    const mainJs = files.find((f) => /^index-.*\.js$/.test(f)) || files.find((f) => f.endsWith('.js'));
+    if (mainJs) bundle = mainJs;
+  }
+
+  const buildId = bundle
+    ? bundle.replace(/^index-/, '').replace(/\.js$/, '')
+    : distBuiltAt
+      ? distBuiltAt.slice(0, 19).replace(/[-:T]/g, '')
+      : 'dev';
+
+  return {
+    isProd,
+    buildId,
+    bundle,
+    distBuiltAt,
+    startedAt: SERVER_STARTED_AT,
+    hasGit: fs.existsSync(path.resolve(process.cwd(), '.git')),
+  };
+}
+
+async function createSqliteBackup(): Promise<string> {
+  const backupDir = path.join(DATA_DIR, 'backups');
+  fs.mkdirSync(backupDir, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  const backupName = `diary-${stamp}.db`;
+  const backupPath = path.join(backupDir, backupName);
+  await db.backup(backupPath);
+
+  try {
+    const files = fs
+      .readdirSync(backupDir)
+      .filter((f) => f.startsWith('diary-') && f.endsWith('.db'))
+      .sort()
+      .reverse();
+    for (const stale of files.slice(15)) {
+      fs.unlinkSync(path.join(backupDir, stale));
+    }
+  } catch {
+    // ignore cleanup errors
+  }
+
+  return backupName;
+}
+
+function applyExtractedUpdateAndBuild(archivePath: string, kind: 'zip' | 'targz') {
+  const rootDir = process.cwd();
+  const pkgPath = path.join(rootDir, 'package.json');
+  const pkgBefore = getFileSha256(pkgPath);
+
+  execFileSync('python3', ['-c', PYTHON_SAFE_EXTRACT_SCRIPT, archivePath, rootDir, kind], {
+    cwd: rootDir,
+    timeout: 60_000,
+    stdio: 'pipe',
+  });
+
+  for (const shName of ['install-ubuntu.sh', 'update-ubuntu.sh']) {
+    const shPath = path.join(rootDir, shName);
+    if (fs.existsSync(shPath)) {
+      try {
+        fs.chmodSync(shPath, 0o755);
+      } catch {
+        // ignore chmod failure
+      }
+    }
+  }
+
+  const pkgAfter = getFileSha256(pkgPath);
+  const cleanEnv = buildEnvWithoutNodeEnv();
+
+  if (pkgBefore !== pkgAfter || !fs.existsSync(path.join(rootDir, 'node_modules'))) {
+    execFileSync('npm', ['install', '--no-audit', '--no-fund', '--prefer-offline'], {
+      cwd: rootDir,
+      env: cleanEnv,
+      timeout: 180_000,
+      stdio: 'pipe',
+    });
+  }
+
+  const distDir = path.join(rootDir, 'dist');
+  fs.rmSync(distDir, { recursive: true, force: true });
+  execFileSync('npm', ['run', 'build'], {
+    cwd: rootDir,
+    env: cleanEnv,
+    timeout: 180_000,
+    stdio: 'pipe',
+  });
+}
+
+let isSystemUpdating = false;
+
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '4mb' }));
 
   app.get('/api/health', (_req: Request, res: Response) => {
-    res.json({ ok: true, storage: 'sqlite' });
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true, storage: 'sqlite', ...getBuildInfo() });
+  });
+
+  app.get('/api/system/status', (_req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true, updating: isSystemUpdating, ...getBuildInfo() });
   });
 
   app.get('/api/diary', (_req: Request, res: Response) => {
@@ -911,6 +1120,117 @@ async function startServer() {
     }
   });
 
+  app.post(
+    '/api/system/update-zip',
+    express.raw({
+      type: ['application/zip', 'application/x-zip-compressed', 'application/octet-stream'],
+      limit: '50mb',
+    }),
+    async (req: Request, res: Response) => {
+      if (!isValidPriceToken(req)) {
+        res.status(401).json({ error: 'Сначала разблокируй доступ паролем' });
+        return;
+      }
+      if (isSystemUpdating) {
+        res.status(409).json({ error: 'Обновление уже выполняется' });
+        return;
+      }
+      if (!Buffer.isBuffer(req.body) || req.body.length < 22 || req.body[0] !== 0x50 || req.body[1] !== 0x4b) {
+        res.status(400).json({ error: 'Загруженный файл не является корректным ZIP-архивом' });
+        return;
+      }
+
+      isSystemUpdating = true;
+      const tmpZipPath = path.join(os.tmpdir(), `academik-update-${Date.now()}.zip`);
+      try {
+        const backupFile = await createSqliteBackup();
+        fs.writeFileSync(tmpZipPath, req.body);
+        applyExtractedUpdateAndBuild(tmpZipPath, 'zip');
+        const buildInfo = getBuildInfo();
+        const willRestart = process.env.NODE_ENV === 'production';
+
+        res.json({
+          ok: true,
+          restarted: willRestart,
+          backupFile,
+          buildInfo,
+        });
+
+        if (willRestart) {
+          setTimeout(() => {
+            process.exit(0);
+          }, 400);
+        }
+      } catch (err) {
+        console.error('ZIP update failed:', err);
+        res.status(500).json({
+          error: 'Ошибка обновления из ZIP-архива. База SQLite сохранена в резервную копию.',
+        });
+      } finally {
+        isSystemUpdating = false;
+        try {
+          if (fs.existsSync(tmpZipPath)) fs.unlinkSync(tmpZipPath);
+        } catch {
+          // ignore cleanup failure
+        }
+      }
+    }
+  );
+
+  app.post('/api/system/update-github', async (req: Request, res: Response) => {
+    if (!isValidPriceToken(req)) {
+      res.status(401).json({ error: 'Сначала разблокируй доступ паролем' });
+      return;
+    }
+    if (isSystemUpdating) {
+      res.status(409).json({ error: 'Обновление уже выполняется' });
+      return;
+    }
+
+    isSystemUpdating = true;
+    const tmpTarPath = path.join(os.tmpdir(), `academik-github-${Date.now()}.tar.gz`);
+    try {
+      const backupFile = await createSqliteBackup();
+      const response = await fetch(GITHUB_TARBALL_URL, {
+        signal: AbortSignal.timeout(30_000),
+      });
+      if (!response.ok) {
+        throw new Error(`GitHub download failed with HTTP ${response.status}`);
+      }
+      const arrBuf = await response.arrayBuffer();
+      fs.writeFileSync(tmpTarPath, Buffer.from(arrBuf));
+
+      applyExtractedUpdateAndBuild(tmpTarPath, 'targz');
+      const buildInfo = getBuildInfo();
+      const willRestart = process.env.NODE_ENV === 'production';
+
+      res.json({
+        ok: true,
+        restarted: willRestart,
+        backupFile,
+        buildInfo,
+      });
+
+      if (willRestart) {
+        setTimeout(() => {
+          process.exit(0);
+        }, 400);
+      }
+    } catch (err) {
+      console.error('GitHub update failed:', err);
+      res.status(500).json({
+        error: 'Не удалось обновиться с GitHub. Проверь доступ к github.com или используй ZIP-архив.',
+      });
+    } finally {
+      isSystemUpdating = false;
+      try {
+        if (fs.existsSync(tmpTarPath)) fs.unlinkSync(tmpTarPath);
+      } catch {
+        // ignore cleanup failure
+      }
+    }
+  });
+
   const isProd = process.env.NODE_ENV === 'production';
   const distDir = path.resolve(process.cwd(), 'dist');
 
@@ -922,8 +1242,24 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    app.use(express.static(distDir));
-    app.get('/{*splat}', (_req: Request, res: Response) => {
+    app.use(
+      express.static(distDir, {
+        index: false,
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('.html')) {
+            res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+          } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          }
+        },
+      })
+    );
+    app.get('/{*splat}', (req: Request, res: Response) => {
+      if (req.path.startsWith('/api/')) {
+        res.status(404).json({ error: 'API route not found' });
+        return;
+      }
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }

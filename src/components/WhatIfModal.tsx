@@ -22,8 +22,11 @@ import {
   getTodayIsoDate,
   getWeekdayShort,
   isGradeExcludedFromBalance,
+  isGradeInBalance,
   isSubjectExcludedFromBalance,
+  resolveExcludeFromBalance,
 } from '../utils/gradeMath';
+import { BalanceSwitch } from './BalanceSwitch';
 import { GradeTile, getGradeSurfaceClass, getGradeTextClass } from './GradeBadge';
 
 interface WhatIfModalProps {
@@ -429,7 +432,7 @@ export const WhatIfModal: React.FC<WhatIfModalProps> = ({
                   </div>
                 </div>
 
-                <div className="flex flex-col sm:flex-row gap-2">
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2">
                   <input
                     type="text"
                     value={dayComment}
@@ -437,17 +440,11 @@ export const WhatIfModal: React.FC<WhatIfModalProps> = ({
                     placeholder="Комментарий к выставляемым оценкам (необязательно)"
                     className="flex-1 rounded-md border border-slate-800 bg-[#111827] px-3 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none"
                   />
-                  <button
-                    type="button"
-                    onClick={() => setCountInBalance((v) => !v)}
-                    className={`rounded-md border px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                      countInBalance
-                        ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
-                        : 'border-slate-700 bg-[#111827] text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    {countInBalance ? '₽ Учитывать в балансе' : '₽ Не учитывать в балансе'}
-                  </button>
+                  <BalanceSwitch
+                    size="sm"
+                    inBalance={countInBalance}
+                    onChange={setCountInBalance}
+                  />
                 </div>
               </div>
 
@@ -844,7 +841,7 @@ export const WhatIfModal: React.FC<WhatIfModalProps> = ({
                   <div className="divide-y divide-slate-800/80 rounded-lg border border-slate-800 bg-[#0B0F17]">
                     {realGrades.map((g) => {
                       const wt = state.settings.workTypes.find((w) => w.id === g.workTypeId);
-                      const excluded = isGradeExcludedFromBalance(g, subject);
+                      const inBalance = isGradeInBalance(g, subject);
                       return (
                         <div
                           key={g.id}
@@ -862,21 +859,18 @@ export const WhatIfModal: React.FC<WhatIfModalProps> = ({
                               </div>
                             </div>
                           </div>
-                          <button
-                            type="button"
-                            onClick={() =>
+                          <BalanceSwitch
+                            size="xs"
+                            inBalance={inBalance}
+                            onChange={(nextInBalance) =>
                               updateGrade(g.id, {
-                                excludeFromBalance: getNextGradeExcludeFlag(g, subject),
+                                excludeFromBalance: resolveExcludeFromBalance(
+                                  nextInBalance,
+                                  subject
+                                ),
                               })
                             }
-                            className={`rounded-md border px-2 py-1 text-[11px] font-medium transition-colors shrink-0 ${
-                              excluded
-                                ? 'border-slate-700 bg-[#111827] text-slate-400 hover:border-emerald-500/50 hover:text-emerald-300'
-                                : 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
-                            }`}
-                          >
-                            {excluded ? 'Не учит.' : 'В балансе'}
-                          </button>
+                          />
                         </div>
                       );
                     })}
