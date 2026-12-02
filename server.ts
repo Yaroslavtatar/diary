@@ -1254,7 +1254,7 @@ async function startServer() {
         },
       })
     );
-    app.get('/{*splat}', (req: Request, res: Response) => {
+    app.get('*', (req: Request, res: Response) => {
       if (req.path.startsWith('/api/')) {
         res.status(404).json({ error: 'API route not found' });
         return;
