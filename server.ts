@@ -1000,7 +1000,7 @@ function applyExtractedUpdateAndBuild(archivePath: string, kind: 'zip' | 'targz'
     stdio: 'pipe',
   });
 
-  for (const shName of ['install-ubuntu.sh', 'update-ubuntu.sh']) {
+  for (const shName of ['install.sh']) {
     const shPath = path.join(rootDir, shName);
     if (fs.existsSync(shPath)) {
       try {

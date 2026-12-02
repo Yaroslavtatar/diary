@@ -1028,9 +1028,9 @@ export const AdminSettings: React.FC = () => {
 
             <div className="rounded-lg border border-slate-800 bg-[#0B0F17] px-3.5 py-2.5 text-[11px] text-slate-400">
               По SSH на сервере также работают команды:{' '}
-              <code className="font-mono text-slate-200">./update-ubuntu.sh</code>{' '}
+              <code className="font-mono text-slate-200">./install.sh update</code>{' '}
               или{' '}
-              <code className="font-mono text-slate-200">./update-ubuntu.sh архив.zip</code>
+              <code className="font-mono text-slate-200">./install.sh update архив.zip</code>
             </div>
           </div>
         )}
